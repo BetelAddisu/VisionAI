@@ -15,4 +15,4 @@ Rules:
 - Cloud sessions cannot run DaVinci Resolve or reach Hugging Face; Resolve import must be tested on Betel's PC.
 
 Secrets (names only): none required by default. Optional LLM via `openai-compatible` provider in config.
-Current status (2026-11-29): Runs and 51/51 tests pass, but search only works on spoken words; vision not implemented; XML export untested in Resolve. See PROGRESS.md.
+Current status (2026-11-29): M0 done (bug fixes, README, start scripts; 55 tests pass). Next: M1 visual understanding (docs/prd/01), awaiting approval. Search still transcript-only; XML untested in Resolve. Roadmap: docs/ROADMAP.md.

@@ -100,3 +100,26 @@ def test_davinci_xml_export(analyzed_project, tmp_settings):
     # SRT may be None if no subtitles, otherwise a path.
     if result["srt"]:
         assert Path(result["srt"]).exists()
+
+
+def test_unresolved_notes_do_not_leak_between_planners(analyzed_project, tmp_settings):
+    ctx = analyzed_project
+    a = AIPlanner(ctx, settings=tmp_settings)
+    a._note_unresolved("only for planner A")
+    b = AIPlanner(ctx, settings=tmp_settings)
+    assert b._unresolved_buffer == []
+
+
+def test_timeline_uses_source_fps_and_xml_defines_each_file_once(analyzed_project, tmp_settings):
+    from pathlib import Path
+    from xml.etree import ElementTree as ET
+    ctx = analyzed_project
+    source_fps = {round(float(v["fps"]), 3) for v in ctx.repo.list_videos(ctx.project_id)}
+    planner = AIPlanner(ctx, settings=tmp_settings)
+    session_id, plan = planner.create_plan(PlanInput(brief="AWS cloud deployment"))
+    timeline = TimelineBuilder(ctx).build(plan, session_id=session_id)
+    assert timeline.fps in source_fps
+    root = ET.parse(export_davinci_xml(ctx, timeline)["xml"]).getroot()
+    pathurls = [f.find("pathurl").text for f in root.iter("file") if f.find("pathurl") is not None]
+    assert len(pathurls) == len(set(pathurls))
+    assert len(pathurls) == len({c.video_id for c in timeline.clips})

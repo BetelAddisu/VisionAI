@@ -19,9 +19,21 @@ log = get_logger("timeline_builder")
 
 
 class TimelineBuilder:
-    def __init__(self, ctx: ProjectContext, fps: float = 30.0) -> None:
+    def __init__(self, ctx: ProjectContext, fps: float | None = None) -> None:
         self.ctx = ctx
-        self.fps = fps
+        # Default to the most common frame rate in the project's footage so the
+        # exported timeline matches the source clips (was hardcoded to 30).
+        self.fps = fps or self._project_fps()
+
+    def _project_fps(self) -> float:
+        counts: dict[float, int] = {}
+        for video in self.ctx.repo.list_videos(self.ctx.project_id):
+            fps = round(float(video.get("fps") or 0), 3)
+            if fps > 0:
+                counts[fps] = counts.get(fps, 0) + 1
+        if not counts:
+            return 30.0
+        return max(counts.items(), key=lambda kv: (kv[1], kv[0]))[0]
 
     def build(self, plan: EditPlan, *, session_id: str | None = None,
               name: str | None = None) -> Timeline:

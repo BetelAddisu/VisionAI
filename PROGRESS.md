@@ -53,3 +53,32 @@
 - Does the XML import cleanly into DaVinci Resolve and link the media?
 - Real transcription speed/quality on the target laptop (i3-7020U, 12 GB RAM).
 - Betel's intended scope: standalone vs plugin, which editors.
+
+## 2026-11-29 — M0: fixes, README, start scripts
+
+Betel's direction (stated): must work on B-roll / no-speech footage; goal is a strong
+analyzer + editor with feedback for YouTube success; prefer free AI APIs over local models;
+Resolve plugin if possible; wants an easy way to install (asked about .exe) and a README.
+
+### Changed
+- `backend/planner/planner.py`: target length now parses `15s`, `90 seconds`, `2 min 30 s`,
+  `1:30`, bare seconds (finding 4). `_unresolved_buffer` is now per instance (finding 5).
+- `backend/timeline/builder.py`: timeline fps = most common source fps (was fixed 30).
+- `backend/export/xml_generator.py`: one `<track>` per timeline track (V1/V2), NTSC flag for
+  29.97/23.976/59.94, `<samplecharacteristics>` rate, each `<file>` fully defined once then
+  referenced by id (FCP7 convention), DOCTYPE added.
+- Added tests: target length parsing, NTSC rate flags, buffer isolation, source fps + single
+  file definition. **55 passed.**
+- Added `README.md`, `start-windows.bat`, `start.sh`, `.gitattributes`, `docs/ROADMAP.md`,
+  `docs/prd/01-visual-understanding.md`.
+
+### Verified
+- `start.sh` from a clean copy: venv created, deps installed (~3 min), server answered 200.
+- `start-windows.bat`: **not tested** (no Windows here). Betel to test.
+- XML still **not tested in Resolve** (needs Betel's PC).
+
+### Research (web, 29 Nov 2026 — limits change, verify at signup)
+- Resolve scripting/Workflow Integration plugins are Studio-only; reports (Puget Systems,
+  CineD) say free Resolve 21.1 removed scripting entirely → a true Resolve plugin needs Studio.
+- Gemini API has a free tier with video/image understanding; exact free limits not confirmed.
+- Groq free tier offers Whisper large-v3; 25 MB file limit confirmed in Groq docs.

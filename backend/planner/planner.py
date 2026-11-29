@@ -17,6 +17,7 @@ the library.
 from __future__ import annotations
 
 import json
+import re
 from dataclasses import dataclass
 
 from backend.ai import LLMProvider, ProviderUnavailable, get_llm_provider
@@ -76,6 +77,9 @@ class AIPlanner:
         self.settings = settings or get_settings()
         self.llm = llm or get_llm_provider(self.settings)
         self.search = search_engine or SearchEngine(ctx, self.settings)
+        # Per-instance buffer for "no footage found" notes (was class-level,
+        # which leaked notes between planner instances).
+        self._unresolved_buffer: list[str] = []
 
     def create_plan(self, plan_input: PlanInput) -> tuple[str, EditPlan]:
         """Create and store an edit plan. Returns (session_id, plan)."""
@@ -121,16 +125,30 @@ class AIPlanner:
 
     # ---- Story structure ------------------------------------------------
     def _target_seconds(self, plan_input: PlanInput) -> float:
-        length = (plan_input.target_length or "").lower()
-        if "min" in length:
-            return parse_time_to_seconds("0:" + length.replace("minutes", "min").strip())
-        if length in ("short",):
-            return 60.0
-        if length in ("medium",):
-            return 300.0
-        if length in ("long",):
-            return 600.0
-        return 300.0  # default ~5 min
+        """Parse a target length such as "15s", "90 seconds", "8 minutes",
+        "2 min 30 s", "1:30" or a bare number of seconds. Named lengths
+        short/medium/long are also accepted. Defaults to ~5 minutes."""
+        length = (plan_input.target_length or "").lower().strip()
+        named = {"short": 60.0, "medium": 300.0, "long": 600.0}
+        if length in named:
+            return named[length]
+        if ":" in length:
+            seconds = parse_time_to_seconds(length)
+            return seconds if seconds > 0 else 300.0
+        total = 0.0
+        matched = False
+        for num, unit in re.findall(
+                r"(\d+(?:\.\d+)?)\s*(h(?:ours?|rs?)?|m(?:in(?:ute)?s?)?|s(?:ec(?:ond)?s?)?)?",
+                length):
+            value = float(num)
+            unit = unit or "s"
+            if unit.startswith("h"):
+                value *= 3600
+            elif unit.startswith("m"):
+                value *= 60
+            total += value
+            matched = True
+        return total if matched and total > 0 else 300.0  # default ~5 min
 
     def _build_sections(self, plan_input: PlanInput, target_seconds: float) -> list[PlanSection]:
         sections: list[PlanSection] = []
@@ -162,8 +180,6 @@ class AIPlanner:
             # Record unmet requirement instead of inventing footage.
             self._note_unresolved(f"No footage found for: {query}")
         return clips
-
-    _unresolved_buffer: list[str] = []
 
     def _note_unresolved(self, message: str) -> None:
         # Stored on the plan after sections are built.
