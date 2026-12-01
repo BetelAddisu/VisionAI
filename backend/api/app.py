@@ -4,7 +4,6 @@ from __future__ import annotations
 from pathlib import Path
 
 from fastapi import FastAPI
-from fastapi.middleware.cors import CORSMiddleware
 from fastapi.responses import FileResponse
 from fastapi.staticfiles import StaticFiles
 
@@ -26,13 +25,8 @@ def create_app(container=None) -> FastAPI:
         version=settings.app.version,
         description="Local-first AI video post-production assistant.",
     )
-    app.add_middleware(
-        CORSMiddleware,
-        allow_origins=["*"],
-        allow_credentials=True,
-        allow_methods=["*"],
-        allow_headers=["*"],
-    )
+    # No CORS: the UI is served from this same server. Allowing other origins
+    # would let any website you visit read your files/keys via localhost.
 
     if container is None:
         from backend.app_container import AppContainer

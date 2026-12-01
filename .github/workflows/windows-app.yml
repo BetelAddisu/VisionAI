@@ -1,0 +1,80 @@
+# Builds the Windows app (VisionAI.exe + bundled ffmpeg), tests it end to end
+# on Windows, and uploads a ready-to-run zip. Download it from the run's
+# "Artifacts" section. Pushing a tag like v0.2.0 also attaches it to a Release.
+name: Windows app
+
+on:
+  push:
+    branches: [main, "claude/**"]
+    tags: ["v*"]
+  workflow_dispatch:
+
+permissions:
+  contents: write
+
+jobs:
+  build:
+    runs-on: windows-latest
+    timeout-minutes: 60
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+          cache: pip
+
+      - name: Download ffmpeg (Windows build)
+        shell: pwsh
+        run: |
+          $url = "https://github.com/BtbN/FFmpeg-Builds/releases/download/latest/ffmpeg-n7.1-latest-win64-gpl-7.1.zip"
+          Invoke-WebRequest -Uri $url -OutFile ffmpeg.zip
+          Expand-Archive ffmpeg.zip -DestinationPath ffmpeg_dl
+          $bin = Get-ChildItem -Path ffmpeg_dl -Recurse -Filter ffmpeg.exe | Select-Object -First 1
+          New-Item -ItemType Directory -Force -Path ffmpeg_bin | Out-Null
+          Copy-Item $bin.FullName ffmpeg_bin/
+          Copy-Item (Join-Path $bin.DirectoryName "ffprobe.exe") ffmpeg_bin/
+          $lic = Get-ChildItem -Path ffmpeg_dl -Recurse -Filter LICENSE.txt | Select-Object -First 1
+          if ($lic) { Copy-Item $lic.FullName ffmpeg_bin/FFMPEG-LICENSE.txt }
+          "$PWD\ffmpeg_bin" | Out-File -FilePath $env:GITHUB_PATH -Encoding utf8 -Append
+
+      - name: Install
+        run: |
+          python -m pip install --upgrade pip
+          pip install ".[dev]" pyinstaller
+
+      - name: Unit + integration tests (Windows)
+        run: python -m pytest tests/ -q -p no:cacheprovider
+
+      - name: Build VisionAI.exe
+        run: pyinstaller packaging/visionai.spec --noconfirm
+
+      - name: Add ffmpeg and start-here note
+        shell: pwsh
+        run: |
+          New-Item -ItemType Directory -Force -Path dist/VisionAI/ffmpeg | Out-Null
+          Copy-Item ffmpeg_bin/* dist/VisionAI/ffmpeg/
+          Copy-Item packaging/START_HERE.txt dist/VisionAI/
+          Copy-Item README.md dist/VisionAI/README.md
+
+      - name: Self-check
+        run: dist/VisionAI/VisionAI.exe --self-check
+
+      - name: End-to-end smoke test of the built app
+        run: python packaging/smoke_test.py dist/VisionAI/VisionAI.exe
+
+      - name: Zip
+        shell: pwsh
+        run: Compress-Archive -Path dist/VisionAI -DestinationPath VisionAI-windows.zip
+
+      - uses: actions/upload-artifact@v4
+        with:
+          name: VisionAI-windows
+          path: VisionAI-windows.zip
+          retention-days: 30
+
+      - name: Attach to release (tags only)
+        if: startsWith(github.ref, 'refs/tags/v')
+        uses: softprops/action-gh-release@v2
+        with:
+          files: VisionAI-windows.zip

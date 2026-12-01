@@ -6,6 +6,7 @@ Configuration is loaded once from YAML files and exposed through a typed
 from __future__ import annotations
 
 import os
+import sys
 from functools import lru_cache
 from pathlib import Path
 from typing import Any
@@ -14,8 +15,33 @@ import yaml
 from pydantic import BaseModel, Field
 
 # Repository root (backend/config/settings.py -> repo root is 3 levels up).
+# In the Windows app (PyInstaller) this is the bundle folder with read-only
+# resources (config, UI, migrations).
 REPO_ROOT = Path(__file__).resolve().parents[2]
 DEFAULT_CONFIG_PATH = REPO_ROOT / "config" / "default.yaml"
+FROZEN = bool(getattr(sys, "frozen", False))
+
+
+def user_data_base() -> Path:
+    """Where relative data paths ("./data/...") live.
+
+    From source: the repository folder. In the packaged app: a per-user
+    folder that survives updates (%LOCALAPPDATA%\\VisionAI on Windows,
+    ~/Library/Application Support/VisionAI on macOS, ~/.visionai on Linux).
+    """
+    override = os.environ.get("VISIONAI_HOME")
+    if override:
+        return Path(override).expanduser()
+    if not FROZEN:
+        return REPO_ROOT
+    if sys.platform.startswith("win"):
+        return Path(os.environ.get("LOCALAPPDATA", Path.home() / "AppData" / "Local")) / "VisionAI"
+    if sys.platform == "darwin":
+        return Path.home() / "Library" / "Application Support" / "VisionAI"
+    return Path.home() / ".visionai"
+
+
+DATA_BASE = user_data_base()
 
 
 class AppCfg(BaseModel):
@@ -124,7 +150,7 @@ class Settings(BaseModel):
 
     def resolve(self, path: str) -> Path:
         p = Path(path)
-        return p if p.is_absolute() else (REPO_ROOT / p).resolve()
+        return p if p.is_absolute() else (DATA_BASE / p).resolve()
 
     @property
     def projects_path(self) -> Path:
@@ -160,6 +186,10 @@ def load_settings(config_path: str | os.PathLike[str] | None = None) -> Settings
         with path.open("r", encoding="utf-8") as f:
             data = yaml.safe_load(f) or {}
     # Allow an environment variable to point at an override config.
+    user_cfg = DATA_BASE / "config.yaml"
+    if FROZEN and user_cfg.exists():
+        with user_cfg.open("r", encoding="utf-8") as f:
+            data = _deep_merge(data, yaml.safe_load(f) or {})
     env_override = os.environ.get("VISIONAI_CONFIG")
     if env_override and Path(env_override).exists():
         with Path(env_override).open("r", encoding="utf-8") as f:
