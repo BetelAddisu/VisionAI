@@ -249,12 +249,69 @@ def build_render_command(timeline: Timeline, output: Path, *, media_info: dict[s
     return args
 
 
+TWO_PASS_CLIPS = 40
+
+
+def _main_track_two_pass(timeline: Timeline, *, media_info: dict[str, dict], work_dir: Path,
+                         platform: str | None, timeout: int) -> tuple[Timeline, dict[str, dict]]:
+    """Long edits: cut every main clip to its own small file (one ffmpeg run each),
+    join them, and return a timeline whose main track is that single file. Keeps
+    the final command short (Windows limit) and never opens hundreds of inputs."""
+    import copy
+    exe = ffmpeg_bin()
+    profile = profile_for(platform or timeline.platform)
+    w, h = profile["width"], profile["height"]
+    fps = timeline.fps or 30.0
+    vertical = h > w
+    parts = work_dir / "parts"
+    parts.mkdir(parents=True, exist_ok=True)
+    names = []
+    for n, clip in enumerate(timeline.clips_on("V1")):
+        dur = max(0.04, clip.source_end - clip.source_start)
+        out = parts / f"p{n:05d}.mp4"
+        cmd = [exe, "-y", "-hide_banner", "-loglevel", "error",
+               "-ss", f"{clip.source_start:.3f}", "-t", f"{dur:.3f}", "-i", clip.source_path]
+        has_audio = media_info.get(clip.video_id, {}).get("has_audio", True)
+        if not has_audio:
+            cmd += ["-f", "lavfi", "-t", f"{dur:.3f}", "-i", "anullsrc=r=48000:cl=stereo"]
+        cmd += ["-vf", f"{_fit(w, h, _focus_for(clip, media_info, vertical))},fps={fps}",
+                "-map", "0:v:0", "-map", "0:a:0" if has_audio else "1:a:0",
+                "-t", f"{dur:.3f}", "-c:v", "libx264", "-preset", "veryfast", "-crf", "18",
+                "-c:a", "aac", "-ar", "48000", "-ac", "2", "-b:a", "192k", str(out)]
+        proc = subprocess.run(cmd, capture_output=True, text=True, timeout=timeout)
+        if proc.returncode != 0:
+            raise RuntimeError(f"ffmpeg failed on clip {n + 1} ({clip.filename}): {proc.stderr[-400:]}")
+        names.append(out.name)
+    listing = parts / "list.ffconcat"
+    listing.write_text("ffconcat version 1.0\n" + "".join(f"file '{n}'\n" for n in names),
+                       encoding="utf-8")
+    base = work_dir / "main_track.mp4"
+    proc = subprocess.run([exe, "-y", "-hide_banner", "-loglevel", "error", "-f", "concat",
+                           "-safe", "0", "-i", str(listing), "-c", "copy", str(base)],
+                          capture_output=True, text=True, timeout=timeout)
+    if proc.returncode != 0:
+        raise RuntimeError(f"ffmpeg could not join the clips: {proc.stderr[-400:]}")
+    simple = copy.copy(timeline)
+    from backend.timeline.models import TimelineClip
+    main = TimelineClip(id="main", video_id="__main__", filename="main", source_path=str(base),
+                        track="V1", source_start=0.0, source_end=timeline.duration,
+                        timeline_start=0.0, timeline_end=timeline.duration)
+    simple.clips = [main] + [c for c in timeline.clips if c.track != "V1"]
+    info = dict(media_info)
+    info["__main__"] = {"has_audio": True, "width": w, "height": h}
+    return simple, info
+
+
 def render_mp4(timeline: Timeline, output: Path, *, media_info: dict[str, dict],
                work_dir: Path, burn_subtitles: bool = True, platform: str | None = None,
                music_path: str | None = None, music_volume: float = 0.25,
                timeout: int = 4 * 3600) -> Path:
     work_dir.mkdir(parents=True, exist_ok=True)
     output.parent.mkdir(parents=True, exist_ok=True)
+    if len(timeline.clips_on("V1")) > TWO_PASS_CLIPS:
+        timeline, media_info = _main_track_two_pass(timeline, media_info=media_info,
+                                                    work_dir=work_dir, platform=platform,
+                                                    timeout=timeout)
     cmd = build_render_command(timeline, output, media_info=media_info, work_dir=work_dir,
                                burn_subtitles=burn_subtitles, platform=platform,
                                music_path=music_path, music_volume=music_volume)

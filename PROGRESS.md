@@ -212,3 +212,21 @@ to bring in good ideas from the original step-by-step design documents.
 - Skipped for now from the old plan: colour/LUT assistant, multi-camera, speaker ID, voice
   cloning, learning from clicks, keyboard shortcuts (lower value now or heavy for the laptop).
 - Background music volume default 25%, ducked under speech; music files stay in the project.
+
+### Second fresh-context review (PRD 05 diff) — 10 findings, all fixed
+1. **"Generate plan" button crashed** (UI read the removed Audience field) → fixed; plan +
+   timeline flow re-checked in a real browser.
+2. Silence removal showed a sentence twice when it spanned a removed pause → each sentence
+   belongs to the piece holding most of it (subtitles, SRT, XML, publishing text).
+3. Long edits with many cuts could exceed the Windows command-line limit → edits with more
+   than 40 main clips render in two passes (clips cut one by one, then joined).
+4. AI answers are type-checked (e.g. `"captions": "false"` no longer means true).
+5. Upload limits (inspiration 1 GB, music 100 MB) and friendly errors for unreadable videos.
+6–7. Music file must be a real audio file; music volume 0 now means silent.
+8. A short word right before a long pause is no longer dropped.
+9. YouTube links checked by host name.
+10. Temp folders cleaned on errors; planner job path honours styles; silence cache
+    refreshed when a video is re-analyzed.
+- Decision: YouTube (16:9) renders default to subtitles OFF (use the SRT on YouTube);
+  vertical platforms default to ON. The checkbox can always change it.
+- 98 tests pass.

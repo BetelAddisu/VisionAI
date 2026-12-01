@@ -600,7 +600,7 @@
       platform: document.getElementById("pl-platform").value,
       target_length: document.getElementById("pl-length").value,
       style_id: document.getElementById("pl-style").value,
-      audience: document.getElementById("pl-audience").value.trim(),
+      audience: (document.getElementById("pl-audience") || { value: "" }).value.trim(),
     };
     toast("Generating plan…", "");
     try {

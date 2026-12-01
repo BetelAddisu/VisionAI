@@ -100,6 +100,10 @@ def speech_pieces(start: float, end: float, silences: list[tuple[float, float]],
             continue
         if cut_from - cursor >= min_piece:
             pieces.append((cursor, cut_from))
+        elif cut_from - cursor > 0.05:
+            # A short word before the pause: keep it (extended to a usable length).
+            pieces.append((cursor, min(cursor + min_piece, cut_to)))
+            cut_to = max(cut_to, cursor + min_piece)
         cursor = max(cursor, cut_to)
     if end - cursor >= min_piece:
         pieces.append((cursor, end))

@@ -23,13 +23,16 @@ def _ts(seconds: float) -> str:
 
 def timeline_text(ctx, timeline) -> list[tuple[float, str]]:
     """(timeline time, spoken text) for the main track, in order."""
-    out = []
+    out, seen = [], set()
     for clip in timeline.clips_on("V1"):
         rows = ctx.repo.query_all(
             """SELECT start_time, text FROM transcript_segments WHERE video_id = ?
                AND start_time < ? AND end_time > ? ORDER BY start_time;""",
             (clip.video_id, clip.source_end, clip.source_start))
         for r in rows:
+            if (clip.video_id, r["start_time"]) in seen:
+                continue  # same sentence split by a removed pause
+            seen.add((clip.video_id, r["start_time"]))
             out.append((clip.timeline_start + max(0.0, r["start_time"] - clip.source_start), r["text"]))
     return out
 
@@ -97,8 +100,15 @@ def build_publish_kit(ctx, timeline, llm=None) -> dict:
             if resp.valid and resp.text:
                 from backend.ai.gemini import extract_json
                 data = extract_json(resp.text)
-                for k in ("titles", "description", "hashtags", "pinned_comment"):
-                    if data.get(k):
+                for k in ("titles", "hashtags"):
+                    v = data.get(k)
+                    if isinstance(v, str):
+                        v = [x.strip() for x in v.replace(",", " ").split() if x.strip()] \
+                            if k == "hashtags" else [v]
+                    if isinstance(v, list):
+                        kit[k] = [str(x) for x in v if isinstance(x, (str, int, float))]
+                for k in ("description", "pinned_comment"):
+                    if isinstance(data.get(k), str):
                         kit[k] = data[k]
                 kit["engine"] = llm.model_version
         except Exception as exc:  # noqa: BLE001

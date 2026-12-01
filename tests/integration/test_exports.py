@@ -140,3 +140,20 @@ def test_many_burned_subtitles_are_visible(timeline, tmp_path):
     white_with = (band(frame_at(3.0)) > 240).all(axis=2).sum()
     white_without = (band(frame_at(2.3)) > 240).all(axis=2).sum()
     assert white_with > white_without + 500
+
+
+def test_long_edit_renders_in_two_passes(timeline, tmp_path):
+    """Many cuts (e.g. silence removal on a long video) must not build a huge command."""
+    import json as _json
+    from backend.export import render as render_mod
+    ctx, tl = timeline
+    base = tl.clips_on("V1")[0]
+    tl.clips = [TimelineClip(id=f"c{i}", video_id=base.video_id, filename=base.filename,
+                             source_path=base.source_path, track="V1", source_start=0.0,
+                             source_end=0.2, timeline_start=i * 0.2, timeline_end=(i + 1) * 0.2)
+                for i in range(render_mod.TWO_PASS_CLIPS + 10)] + [c for c in tl.clips if c.track == "V2"]
+    out = render_mp4(tl, tmp_path / "long.mp4", media_info=media_info_for(ctx, tl),
+                     work_dir=tmp_path / "w2", platform="tiktok")
+    info = _probe(out)
+    assert abs(float(info["format"]["duration"]) - 10.0) < 0.4
+    assert any(s["codec_type"] == "audio" for s in info["streams"])

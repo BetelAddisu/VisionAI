@@ -232,9 +232,15 @@ def analyze_story(story: str, *, brief: str = "", platform: str = "tiktok",
                           if isinstance(v, (int, float))}
                 if scores:
                     ai_score = 10.0 * sum(scores.values()) / len(scores)
-                report.ai = {k: data.get(k) for k in (
-                    "strengths", "weaknesses", "better_hooks", "titles", "hashtags",
-                    "thumbnail_text", "shot_ideas", "one_line_summary") if data.get(k)}
+                report.ai = {}
+                for k in ("strengths", "weaknesses", "better_hooks", "titles", "hashtags",
+                          "thumbnail_text", "shot_ideas"):
+                    v = data.get(k)
+                    v = [v] if isinstance(v, str) else v
+                    if isinstance(v, list) and v:
+                        report.ai[k] = [str(x) for x in v if isinstance(x, (str, int, float))]
+                if isinstance(data.get("one_line_summary"), str):
+                    report.ai["one_line_summary"] = data["one_line_summary"]
                 report.ai["scores"] = scores
                 report.ai["engine"] = llm.model_version
             else:

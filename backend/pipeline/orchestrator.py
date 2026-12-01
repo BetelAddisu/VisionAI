@@ -156,6 +156,8 @@ class AnalysisPipeline:
                 start_time=start, end_time=end, thumbnail_path=thumb)
 
     def _stage_audio(self, video: dict) -> None:
+        # Fresh audio means fresh silence detection for jump cuts.
+        (Path(self.ctx.cache_path) / "silences" / f"{video['id']}.json").unlink(missing_ok=True)
         audio_dir = Path(self.ctx.cache_path) / "audio"
         audio_path = audio_dir / f"{video['id']}.wav"
         extract_audio(

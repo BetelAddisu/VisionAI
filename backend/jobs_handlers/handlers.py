@@ -39,6 +39,9 @@ def handle_plan(job: dict, ctx) -> None:
         target_length=payload.get("target_length", ""),
         style=payload.get("style", ""),
     )
+    if payload.get("style_id"):
+        from backend.api.routes.planner import resolve_style
+        plan_input.template = resolve_style(ctx, payload["style_id"])
     planner = AIPlanner(ctx)
     planner.create_plan(plan_input)
 
@@ -71,13 +74,15 @@ def handle_render(job: dict, ctx) -> None:
     music_path = None
     if payload.get("music"):
         candidate = (Path(ctx.cache_path) / "music" / Path(payload["music"]).name)
-        if candidate.exists():
+        if candidate.is_file() and candidate.suffix.lower() in {
+                ".mp3", ".wav", ".m4a", ".aac", ".ogg", ".flac"}:
             music_path = str(candidate)
     render_mp4(timeline, out, media_info=media_info_for(ctx, timeline),
                work_dir=Path(ctx.cache_path) / "render_work" / job["id"],
                burn_subtitles=bool(payload.get("burn_subtitles", True)), platform=platform,
                music_path=music_path,
-               music_volume=max(0.0, min(1.0, float(payload.get("music_volume") or 0.25))))
+               music_volume=max(0.0, min(1.0, float(0.25 if payload.get("music_volume") is None
+                                                    else payload["music_volume"]))))
     log.info("render job done", extra={"job_id": job["id"], "path": str(out)})
 
 

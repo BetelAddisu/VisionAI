@@ -91,6 +91,35 @@ def make_thumbnails(title: str = Form(""), text: str = Form(""), platform: str =
 
 # ---- Video inspiration / style templates ----------------------------------
 VIDEO_EXT = {".mp4", ".mov", ".m4v", ".webm", ".mkv", ".avi"}
+MAX_INSPIRATION_BYTES = 1024 * 1024 * 1024   # 1 GB
+MAX_MUSIC_BYTES = 100 * 1024 * 1024           # 100 MB
+YOUTUBE_HOSTS = {"youtube.com", "www.youtube.com", "m.youtube.com", "music.youtube.com",
+                 "youtu.be", "www.youtu.be"}
+
+
+def _save_upload(upload: UploadFile, dest: Path, limit: int) -> None:
+    """Copy an upload to disk, refusing files over ``limit`` bytes."""
+    written = 0
+    try:
+        with dest.open("wb") as f:
+            while chunk := upload.file.read(1024 * 1024):
+                written += len(chunk)
+                if written > limit:
+                    raise HTTPException(status_code=400, detail=(
+                        f"File too large (max {limit // (1024 * 1024)} MB)."))
+                f.write(chunk)
+    except BaseException:
+        dest.unlink(missing_ok=True)
+        raise
+
+
+def _is_youtube(url: str) -> bool:
+    from urllib.parse import urlparse
+    try:
+        parsed = urlparse(url)
+    except ValueError:
+        return False
+    return parsed.scheme in ("http", "https") and (parsed.hostname or "").lower() in YOUTUBE_HOSTS
 
 
 @router.get("/projects/{project_id}/styles")
@@ -105,7 +134,7 @@ def add_inspiration(name: str = Form(""), youtube_url: str = Form(""),
                     ctx: ProjectContext = Depends(get_project_context)) -> dict[str, Any]:
     from backend.creative.style import analyze_inspiration
     url = youtube_url.strip()
-    if url and not ("youtube.com/" in url or "youtu.be/" in url):
+    if url and not _is_youtube(url):
         raise HTTPException(status_code=400, detail=(
             "Only YouTube links can be read directly (through Google's Gemini). For TikTok, "
             "Instagram or Telegram, save the video first and upload the file."))
@@ -117,8 +146,7 @@ def add_inspiration(name: str = Form(""), youtube_url: str = Form(""),
             raise HTTPException(status_code=400, detail="Inspiration must be a video file (mp4, mov, webm…).")
         folder.mkdir(parents=True, exist_ok=True)
         path = folder / f"{uuid.uuid4().hex}{ext}"
-        with path.open("wb") as f:
-            shutil.copyfileobj(video.file, f, length=1024 * 1024)
+        _save_upload(video, path, MAX_INSPIRATION_BYTES)
     if not path and not url:
         raise HTTPException(status_code=400, detail="Upload a video or paste a YouTube link.")
     try:
@@ -127,6 +155,8 @@ def add_inspiration(name: str = Form(""), youtube_url: str = Form(""),
                                   gemini=gemini_client())
     except (RuntimeError, ValueError) as exc:
         raise HTTPException(status_code=400, detail=str(exc)) from exc
+    except Exception as exc:  # noqa: BLE001 - timeouts, unreadable files, OpenCV errors
+        raise HTTPException(status_code=400, detail=f"Could not analyze that video: {exc}") from exc
     finally:
         if path and path.exists():
             path.unlink()  # only the style is kept, never the other creator's video
@@ -197,6 +227,5 @@ def upload_music(music: UploadFile = File(...),
     if ext not in AUDIO_EXT:
         raise HTTPException(status_code=400, detail="Music must be an audio file (mp3, wav, m4a…).")
     name = safe_name(Path(music.filename).stem, 50) + ext
-    with (music_dir(ctx) / name).open("wb") as f:
-        shutil.copyfileobj(music.file, f, length=1024 * 1024)
+    _save_upload(music, music_dir(ctx) / name, MAX_MUSIC_BYTES)
     return {"name": name}

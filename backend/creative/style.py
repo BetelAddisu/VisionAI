@@ -56,6 +56,28 @@ PRESETS: dict[str, dict] = {
 }
 
 
+def _as_number(v) -> float | None:
+    if isinstance(v, bool) or not isinstance(v, (int, float)):
+        return None
+    return float(v)
+
+
+def _as_bool(v) -> bool | None:
+    if isinstance(v, bool):
+        return v
+    if isinstance(v, str) and v.strip().lower() in ("true", "yes"):
+        return True
+    if isinstance(v, str) and v.strip().lower() in ("false", "no"):
+        return False
+    return None
+
+
+def _str_list(v) -> list[str]:
+    if isinstance(v, str):
+        return [v]
+    return [str(x) for x in v if isinstance(x, (str, int, float))] if isinstance(v, list) else []
+
+
 def preset_templates() -> list[dict]:
     return [{"id": f"preset:{k}", "source": "preset", **v} for k, v in PRESETS.items()]
 
@@ -144,8 +166,16 @@ def analyze_inspiration(*, video_path: str | None = None, youtube_url: str | Non
     tpl: dict = {"id": uuid.uuid4().hex, "name": name or "Inspiration",
                  "source": "video" if video_path else "youtube", "created_at": time.time(),
                  "ai": {}, "measured": bool(video_path)}
-    frames: list[str] = []
     tmp = Path(work_dir or tempfile.mkdtemp(prefix="visionai-insp-"))
+    try:
+        return _analyze(tpl, tmp, video_path, youtube_url, gemini)
+    finally:
+        if work_dir is None:
+            shutil.rmtree(tmp, ignore_errors=True)
+
+
+def _analyze(tpl: dict, tmp: Path, video_path, youtube_url, gemini) -> dict:
+    frames: list[str] = []
     if video_path:
         info = _probe(video_path)
         if info["duration"] <= 0:
@@ -185,13 +215,21 @@ def analyze_inspiration(*, video_path: str | None = None, youtube_url: str | Non
                                         images=frames or None, extra_parts=extra,
                                         temperature=0.2, max_tokens=3000)
             if isinstance(data, dict):
+                for key in ("techniques", "how_to_recreate"):
+                    data[key] = _str_list(data.get(key))
+                if not isinstance(data.get("structure"), list):
+                    data["structure"] = []
                 tpl["ai"] = data
-                est = data.get("estimates") or {}
-                for key, src in (("duration", "duration_seconds"), ("avg_shot", "avg_shot_seconds"),
-                                 ("first_cut", "first_cut_seconds"), ("captions", "captions"),
-                                 ("vertical", "vertical"), ("speech_ratio", "speech_ratio")):
-                    if tpl.get(key) is None and est.get(src) is not None:
-                        tpl[key] = est[src]
+                est = data.get("estimates") if isinstance(data.get("estimates"), dict) else {}
+                for key, src, conv in (("duration", "duration_seconds", _as_number),
+                                       ("avg_shot", "avg_shot_seconds", _as_number),
+                                       ("first_cut", "first_cut_seconds", _as_number),
+                                       ("captions", "captions", _as_bool),
+                                       ("vertical", "vertical", _as_bool),
+                                       ("speech_ratio", "speech_ratio", _as_number)):
+                    value = conv(est.get(src))
+                    if tpl.get(key) is None and value is not None:
+                        tpl[key] = value
         except Exception as exc:  # noqa: BLE001
             log.warning("gemini inspiration analysis failed", extra={"error": str(exc)})
             tpl["ai_error"] = str(exc)[:300]
@@ -210,7 +248,6 @@ def analyze_inspiration(*, video_path: str | None = None, youtube_url: str | Non
     tpl["remove_silences"] = bool(sr > 0.5 and float(tpl["avg_shot"] or 9) < 4)
     tpl["broll_ratio"] = round(min(0.8, max(0.1, 1 - sr)) if sr else 0.6, 2)
     tpl["summary"] = summarize(tpl)
-    shutil.rmtree(tmp, ignore_errors=True) if work_dir is None else None
     return tpl
 
 
