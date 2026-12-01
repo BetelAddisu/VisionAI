@@ -31,13 +31,19 @@ class IndexResponse(BaseModel):
     failed: list[str]
 
 
+def _clean_folder(path: str) -> str:
+    """Accept paths pasted from Explorer's "Copy path" (wrapped in quotes)."""
+    return path.strip().strip('"').strip("'").strip()
+
+
 @router.post("/projects")
 def create_project(payload: ProjectCreate,
                    container=Depends(get_container)) -> dict[str, Any]:
-    if not Path(payload.folder_path).exists():
-        raise HTTPException(status_code=400, detail="Folder does not exist")
+    folder = _clean_folder(payload.folder_path)
+    if not folder or not Path(folder).is_dir():
+        raise HTTPException(status_code=400, detail=f"Folder not found: {folder}")
     ctx = container.project_manager.create_project(
-        name=payload.name, folder_path=payload.folder_path,
+        name=payload.name, folder_path=folder,
         description=payload.description, default_platform=payload.default_platform,
         editing_style=payload.editing_style)
     return ctx.repo.get_project(ctx.project_id)

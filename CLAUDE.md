@@ -15,4 +15,4 @@ Rules:
 - Cloud sessions cannot run DaVinci Resolve; Resolve import must be tested on Betel's PC. The 'VisionAI' cloud environment allows Hugging Face (offline model downloads).
 
 Secrets (names only): GEMINI_API_KEY, GROQ_API_KEY — optional, entered in the app's Settings (stored in data/secrets.json on the user's PC). Never ask for them in chat.
-Current status (2026-12-01): M0–M7 built (PRD 01–06, incl. colour grading), 119 tests pass, Windows build + smoke test in CI, merge to main requested by Betel (after final checks). Waiting for Betel: real footage, Resolve XML/LUT import, API keys. See PROGRESS.md.
+Current status (2026-12-01): M0–M7 built (PRD 01–06, incl. colour grading), 120 tests pass, Windows build + smoke test in CI, merge to main requested by Betel (after final checks). Waiting for Betel: real footage, Resolve XML/LUT import, API keys. See PROGRESS.md.

@@ -267,3 +267,17 @@ planner default grade, inspiration colour profile, UI "Colour grading" panel (Ex
 8. Bad values (text, lists, NaN) never crash; LUT numbers are validated.
 9. Shot matching is measured once per render and reused by both render passes.
 - 119 tests pass.
+
+## 2026-12-01 — Betel's first test on Windows (feedback)
+
+- **Video not listed** (Betel: project "test" on `C:\Users\betel\Videos\New folder` with `my first stream.mp4`):
+  creating a project did not start indexing (the user had to click "Index footage", which wasn't
+  obvious; dashboard showed 0 jobs), and the Media page never refreshed while indexing ran when it
+  was still empty. Fixed: creating or opening a project starts indexing automatically, the app
+  goes to Media, which shows live progress ("Finding videos…", "Analyzing 0 of 1…", first-run model
+  download note) and refreshes until done; clear messages when a folder has no videos or indexing
+  fails. Paths pasted with quotes (Explorer "Copy path") are accepted. Verified in a browser with a
+  fresh install and the same folder/file names; 120 tests pass.
+- **Multiple videos:** every video in the folder and its subfolders is included automatically.
+- **API keys:** there are exactly two key fields (Gemini, Groq), both in Settings; other pages only
+  mention keys in help text. Asked Betel for a screenshot if a third key field was seen.

@@ -152,3 +152,18 @@ def test_youtube_host_check():
     assert _is_youtube("https://youtu.be/abc")
     assert not _is_youtube("https://evil.example/?youtube.com/")
     assert not _is_youtube("https://www.tiktok.com/@a/video/1")
+
+
+def test_folder_path_pasted_with_quotes(video_folder, tmp_settings):
+    """Windows Explorer's "Copy path" wraps the path in quotes."""
+    from fastapi.testclient import TestClient
+    from backend.api import create_app
+    from backend.app_container import AppContainer
+    container = AppContainer()
+    container.autostart_worker = False
+    client = TestClient(create_app(container=container))
+    r = client.post("/api/projects", json={"name": "q", "folder_path": f'  "{video_folder}"  '})
+    assert r.status_code == 200, r.text
+    assert r.json()["folder_path"] == str(video_folder.resolve())
+    bad = client.post("/api/projects", json={"name": "x", "folder_path": '"C:/does/not/exist"'})
+    assert bad.status_code == 400 and "Folder not found" in bad.json()["detail"]

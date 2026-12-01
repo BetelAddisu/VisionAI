@@ -215,18 +215,19 @@
       ),
       h("div", { class: "field" },
         h("label", {}, "Video folder path"),
-        h("input", { class: "input", id: "p-folder", placeholder: "/home/user/videos" }),
+        h("input", { class: "input", id: "p-folder", placeholder: "C:\\Users\\you\\Videos\\My footage   (tip: in File Explorer use “Copy path”)" }),
       ),
       h("button", { class: "btn", onclick: async () => {
         const name = document.getElementById("p-name").value.trim();
-        const folder = document.getElementById("p-folder").value.trim();
+        const folder = document.getElementById("p-folder").value.trim().replace(/^"(.*)"$/, "$1");
         if (!name || !folder) return toast("Name and folder are required", "error");
         try {
           const p = await API.createProject(name, folder);
-          toast("Project created", "success");
-          state.project = p;
+          toast("Project created — finding your videos…", "success");
+          state.project = p; updateActiveProject();
+          try { await API.indexProject(p.id, true); } catch (e) { toast(e.message, "error"); }
           await refreshProjects();
-          render();
+          return navigate("media");
         } catch (e) { toast(e.message, "error"); }
       } }, "Create project"),
     );
@@ -242,7 +243,7 @@
               ),
               h("div", { class: "btn-row" },
                 h("button", { class: "btn btn-sm", onclick: () => {
-                  state.project = p; updateActiveProject(); navigate("dashboard");
+                  state.project = p; updateActiveProject(); navigate("media");
                 } }, "Open"),
                 h("button", { class: "btn btn-sm btn-danger", onclick: async () => {
                   if (!confirm(`Delete project "${p.name}"? This removes all data.`)) return;
@@ -275,7 +276,9 @@
           ),
         ),
         h("div", { class: "muted mt-8" },
-          "Indexing scans the folder and registers videos. Analysis jobs extract scenes, transcripts, and embeddings."),
+          `Folder: ${state.project.folder_path || ""} — every video in this folder and its subfolders is included. `,
+          "Indexing finds the videos (it starts by itself for a new project); analysis then runs in the background: scenes, speech, what is on screen."),
+        h("div", { id: "media-progress", class: "help mt-8" }),
       ),
     );
 
@@ -283,9 +286,35 @@
     try {
       state.videos = await API.listVideos(pid);
     } catch (e) { state.videos = []; }
+    try { state.jobs = await API.listJobs(pid); } catch (e) { state.jobs = []; }
+    const active = state.jobs.filter(j => j.status === "pending" || j.status === "running");
+    const analyses = state.jobs.filter(j => j.job_type === "analyze_video");
+    const done = analyses.filter(j => j.status === "completed").length;
+    const failed = state.jobs.filter(j => j.status === "failed");
+    const prog = document.getElementById("media-progress");
+    if (prog) {
+      prog.textContent = active.length
+        ? (active.some(j => j.job_type === "index") ? "Finding videos in the folder…"
+          : `Analyzing: ${done} of ${analyses.length} video(s) done. The first analysis also downloads the free offline AI models once (~640 MB), so it can take a while.`)
+        : (analyses.length ? `All ${done} video(s) analyzed.` + (failed.length ? ` ${failed.length} job(s) failed — see below.` : "") : "");
+    }
+    if (active.length) startPolling(() => renderMedia());
+    else stopPolling();
 
     if (!state.videos.length) {
-      videosCard.append(empty("🎞", "No videos indexed yet. Click “Index footage”."));
+      // A project that was never indexed: start it now (once).
+      if (!state.jobs.length && !state._autoIndexed?.[pid]) {
+        state._autoIndexed = { ...(state._autoIndexed || {}), [pid]: true };
+        try { await API.indexProject(pid, true); startPolling(() => renderMedia()); } catch (e) { /* shown below */ }
+        videosCard.append(empty("🔎", "Finding videos in the folder…"));
+      } else if (active.length) {
+        videosCard.append(empty("🔎", "Finding videos in the folder…"));
+      } else {
+        const lastIndex = state.jobs.find(j => j.job_type === "index");
+        videosCard.append(empty("🎞", lastIndex && lastIndex.status === "failed"
+          ? `Indexing failed: ${lastIndex.error || "unknown error"}`
+          : "No videos found in this folder (supported: mp4, mov, mkv, webm, avi, m4v, flv). Check the folder path, then click “Index footage”."));
+      }
       view.append(videosCard);
       return;
     }
@@ -313,19 +342,12 @@
     videosCard.append(grid);
     view.append(videosCard);
 
-    // Show jobs if any active.
-    try {
-      state.jobs = await API.listJobs(pid);
-      if (state.jobs.length) {
-        view.append(h("div", { class: "card" },
-          h("div", { class: "card-title" }, "Jobs"),
-          h("div", { class: "list" }, ...state.jobs.map(jobRow)),
-        ));
-        if (state.jobs.some(j => j.status === "pending" || j.status === "running")) {
-          startPolling(() => renderMedia());
-        }
-      }
-    } catch (e) { /* ignore */ }
+    if (state.jobs.length) {
+      view.append(h("div", { class: "card" },
+        h("div", { class: "card-title" }, "Jobs"),
+        h("div", { class: "list" }, ...state.jobs.slice(0, 30).map(jobRow)),
+      ));
+    }
   }
 
   async function doIndex(pid) {
