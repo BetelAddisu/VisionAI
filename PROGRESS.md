@@ -174,3 +174,41 @@ possible; inspiration thumbnail -> own thumbnail; story -> edit + virality measu
     offline models are used straight away.
 12. Very wide inspiration images crashed → clamped; image errors return a clear message.
 - 85 tests pass; real Whisper transcription re-verified with the chunked reader.
+
+## 2026-12-01 — M6 (PRD 05): video inspiration + ideas from the original plan
+
+Betel (stated): wants inspiration from videos (TikTok, Instagram, Telegram, YouTube) like the
+thumbnail inspiration; asked whether original videos are changed (answer, verified in code:
+no — VisionAI only reads the folder; everything it makes goes to its own data folder); asked
+to bring in good ideas from the original step-by-step design documents.
+
+### Built
+- **Video inspiration** (`backend/creative/style.py`): measured offline from a file — length,
+  vertical/horizontal, cuts (ffmpeg scene detection on full colour), average/min/max shot,
+  first cut, cuts per 10 s, sound/speech share, loudness, burned-in captions; with Gemini:
+  hook technique, structure with times, caption style, mood, techniques, how to recreate.
+  YouTube links go to Gemini as `file_data` (official API; needs a key — to verify with a
+  real key). Other platforms' links are refused with "save the video and upload the file".
+  Uploaded inspiration videos are deleted right after analysis; only the style is stored.
+- **Director presets**: Fast TikTok, Cinematic, Documentary, Tech YouTube, Vlog, Podcast clip.
+- Planner follows a template: length, shot pacing, structure from the inspiration, B-roll
+  ratio, silence removal and caption hints (stored on plan + timeline `hints`).
+- From the original docs: **automatic Shorts** (07/13 roadmap), **silence removal / jump cuts**
+  (07/08), **key-word subtitle highlight** (08), **background music with ducking** (08),
+  **publishing kit** with YouTube chapters (00/07). Plus **face-following vertical crop**.
+- UI: new "Inspiration & Shorts" page; planner "Edit style"; music in Export; publishing kit
+  on the timeline.
+
+### Verified
+- 93 tests pass. Real runs: a ~50 s spoken video → Shorts picked the two strongest moments
+  ("Nobody tells you why your coffee tastes bitter…", "the biggest mistake…") and skipped the
+  weak intro/milk parts; render with music + key-word subtitle checked visually; inspiration
+  analysis of a rendered TikTok detected vertical, captions on, cut rhythm; browser test of
+  the new page with no JavaScript errors; PyInstaller build + extended smoke test passed.
+- Found and fixed: ffmpeg scene detection compares brightness only, so cuts between
+  different colours of equal brightness were missed → detection now uses full colour.
+
+### Decisions (Claude)
+- Skipped for now from the old plan: colour/LUT assistant, multi-camera, speaker ID, voice
+  cloning, learning from clicks, keyboard shortcuts (lower value now or heavy for the laptop).
+- Background music volume default 25%, ducked under speech; music files stay in the project.

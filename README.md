@@ -10,12 +10,19 @@ An AI assistant for making videos. Point it at a folder of footage and it:
   only real clips (talking clips on the main track, B-roll cut-aways on top);
 - **exports** a finished MP4 for **TikTok, Instagram Reels, YouTube Shorts or YouTube**,
   a **DaVinci Resolve** timeline, a **CapCut** clip pack and subtitles;
-- **makes thumbnails** from your best frames, in the style of an inspiration thumbnail.
+- **makes thumbnails** from your best frames, in the style of an inspiration thumbnail;
+- **learns a style from an inspiration video** (a saved TikTok/Reel/Telegram/YouTube video, or
+  a YouTube link) — cut rhythm, hook speed, length, captions, structure — and edits like it;
+  or use a director preset (Fast TikTok, Cinematic, Documentary, Tech YouTube, Vlog, Podcast clip);
+- **cuts Shorts automatically** from long talking videos (the strongest moments), removes
+  pauses, follows faces when making vertical videos, highlights key words in captions, adds
+  your own background music (quieter under speech) and writes titles, descriptions,
+  hashtags and YouTube chapters.
 
 It runs on your own computer. AI works offline out of the box; free cloud AI (Google Gemini,
 Groq) can be switched on with a key for smarter results.
 
-> **Status (1 Dec 2026):** all features above are built and tested automatically (85 tests,
+> **Status (1 Dec 2026):** all features above are built and tested automatically (93 tests,
 > plus an end-to-end test of the Windows app on Windows). Still to be checked by a person:
 > importing the XML into DaVinci Resolve, and real footage on the target laptop.
 > History: [PROGRESS.md](PROGRESS.md) · Plan: [docs/ROADMAP.md](docs/ROADMAP.md)
@@ -51,11 +58,12 @@ Download the code (**Code → Download ZIP**), unzip, then double-click
 |---|---|---|
 | 1 | **Projects** | New project → the folder with your videos. |
 | 2 | **Media** | *Index* finds the videos; analysis runs in the background: scenes → audio → speech-to-text → frames → quality → **visual descriptions** → search index. Open a video to see its transcript and "What VisionAI sees". |
+| 2b | **Inspiration & Shorts** | Upload a video you like (or paste a YouTube link) → **Learn this style**. The video is deleted after analysis; only the style is kept. **Use in planner** applies it. **Make shorts** cuts your long videos into TikTok/Reels/Shorts edits. |
 | 3 | **Story & Virality** | Paste your story/script, pick the platform, **Score my story**. Every weak point comes with a concrete fix. **Plan an edit from this story →** carries it to the planner. |
 | 4 | **Search** | e.g. "where I talk about pricing" or "sunset over the city". Results say whether they match what is *spoken* or what is *on screen*. |
-| 5 | **AI Planner** | Brief + optional story + platform + length (`30s`, `1:30`, `8 minutes`; blank = platform default). With a story, the edit follows it beat by beat. Missing footage is listed, never invented. |
-| 6 | **Timeline** | Build the timeline, see tracks (V1 main, V2 B-roll), **Check virality of this edit** (hook speed, pacing, length, captions, variety). |
-| 7 | **Export & Render** | **Render MP4** for any platform (1080×1920 vertical or 1920×1080, subtitles burned in), **DaVinci XML**, **CapCut pack**, **Subtitles (.srt)**; download files from "Your files". |
+| 5 | **AI Planner** | Brief + optional story + platform + length (`30s`, `1:30`, `8 minutes`; blank = platform default) + **Edit style** (your inspirations or presets). With a story, the edit follows it beat by beat. Missing footage is listed, never invented. |
+| 6 | **Timeline** | Build the timeline, see tracks (V1 main, V2 B-roll), **Check virality of this edit** (hook speed, pacing, length, captions, variety), **Publishing kit** (titles, description, hashtags, YouTube chapters, pinned comment). |
+| 7 | **Export & Render** | **Render MP4** for any platform (1080×1920 vertical or 1920×1080, subtitles with a highlighted key word, optional background music), **DaVinci XML**, **CapCut pack**, **Subtitles (.srt)**; download files from "Your files". |
 | 8 | **Thumbnails** | Title (+ optional inspiration image) → 1-6 thumbnails from your best frames (faces, sharp, well lit), copying the inspiration's layout and colours. |
 | — | **Settings** | Paste free API keys; see which AI engine each feature uses right now. |
 
@@ -132,7 +140,9 @@ Rules for AI coding sessions: [CLAUDE.md](CLAUDE.md).
 
 - The DaVinci XML has not yet been imported into a real copy of Resolve (needs a person).
 - A true Resolve *plugin* needs paid Resolve Studio; the free version imports the XML.
-- Vertical renders centre-crop wide footage (smart reframing on faces is a next step).
+- Vertical renders follow the biggest face; shots without a detectable face are centre-cropped.
+- TikTok/Instagram/Telegram links can't be read directly (their terms forbid outside
+  downloaders) — save the video and upload the file. YouTube links need a Gemini key.
 - Offline visual tags are basic; Gemini descriptions are much better.
 - The virality score is an estimate from known retention patterns, not a prediction.
 - The Windows app is not code-signed (SmartScreen warning on first run).
