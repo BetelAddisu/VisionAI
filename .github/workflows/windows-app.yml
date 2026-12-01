@@ -27,14 +27,15 @@ jobs:
       - name: Download ffmpeg (Windows build)
         shell: pwsh
         run: |
-          $url = "https://github.com/BtbN/FFmpeg-Builds/releases/download/latest/ffmpeg-n7.1-latest-win64-gpl-7.1.zip"
-          Invoke-WebRequest -Uri $url -OutFile ffmpeg.zip
+          # gyan.dev "release essentials" build (linked from ffmpeg.org), stable URL.
+          $url = "https://www.gyan.dev/ffmpeg/builds/ffmpeg-release-essentials.zip"
+          Invoke-WebRequest -Uri $url -OutFile ffmpeg.zip -MaximumRetryCount 3 -RetryIntervalSec 10
           Expand-Archive ffmpeg.zip -DestinationPath ffmpeg_dl
           $bin = Get-ChildItem -Path ffmpeg_dl -Recurse -Filter ffmpeg.exe | Select-Object -First 1
           New-Item -ItemType Directory -Force -Path ffmpeg_bin | Out-Null
           Copy-Item $bin.FullName ffmpeg_bin/
           Copy-Item (Join-Path $bin.DirectoryName "ffprobe.exe") ffmpeg_bin/
-          $lic = Get-ChildItem -Path ffmpeg_dl -Recurse -Filter LICENSE.txt | Select-Object -First 1
+          $lic = Get-ChildItem -Path ffmpeg_dl -Recurse -Include LICENSE*,COPYING* | Select-Object -First 1
           if ($lic) { Copy-Item $lic.FullName ffmpeg_bin/FFMPEG-LICENSE.txt }
           "$PWD\ffmpeg_bin" | Out-File -FilePath $env:GITHUB_PATH -Encoding utf8 -Append
 
