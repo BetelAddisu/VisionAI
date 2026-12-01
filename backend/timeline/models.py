@@ -53,6 +53,7 @@ class Timeline:
     platform: str = "youtube"
     # Section markers: {"start": seconds, "name": "Hook", "note": "..."}
     markers: list[dict] = field(default_factory=list)
+    hints: dict = field(default_factory=dict)
 
     @classmethod
     def from_record(cls, record: dict) -> "Timeline":
@@ -69,7 +70,7 @@ class Timeline:
                    fps=record.get("fps") or data.get("fps", 30.0), clips=clips,
                    subtitles=data.get("subtitles", []),
                    platform=data.get("platform", "youtube"),
-                   markers=data.get("markers", []))
+                   markers=data.get("markers", []), hints=data.get("hints", {}))
 
     @property
     def duration(self) -> float:
@@ -89,4 +90,5 @@ class Timeline:
             "subtitles": list(self.subtitles),
             "platform": self.platform,
             "markers": list(self.markers),
+            "hints": dict(self.hints),
         }

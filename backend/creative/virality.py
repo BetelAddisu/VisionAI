@@ -259,7 +259,10 @@ def analyze_story(story: str, *, brief: str = "", platform: str = "tiktok",
 
 STOP = {"the", "a", "an", "and", "or", "of", "to", "in", "on", "for", "with", "is", "are",
         "was", "i", "my", "we", "our", "it", "this", "that", "at", "by", "be", "you", "your",
-        "how", "what", "why", "so", "but", "then", "just", "very", "from", "will", "today"}
+        "how", "what", "why", "so", "but", "then", "just", "very", "from", "will", "today",
+        "here", "there", "let", "lets", "going", "really", "some", "about", "into", "they",
+        "them", "their", "have", "has", "had", "were", "been", "being", "also", "more",
+        "most", "much", "make", "makes", "made", "one", "get", "got", "like", "now", "us"}
 
 
 def thumbnail_words(text: str, max_words: int = 4) -> str:

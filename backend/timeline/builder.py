@@ -42,7 +42,9 @@ class TimelineBuilder:
             name=name or plan.title,
             fps=self.fps,
             platform=plan.platform,
+            hints=dict(getattr(plan, "hints", {}) or {}),
         )
+        remove_silences = bool(timeline.hints.get("remove_silences"))
         cursor = 0.0
         for section in plan.sections:
             section_start = cursor
@@ -63,9 +65,13 @@ class TimelineBuilder:
                 if clip.purpose.lower().startswith(("b-roll", "broll")):
                     overlays.append((clip, video, src_start, duration))
                     continue
-                timeline.clips.append(self._clip(clip, video, "V1", src_start, duration,
-                                                 cursor, section.type))
-                cursor += duration
+                pieces = [(src_start, src_start + duration)]
+                if remove_silences and video.get("has_audio"):
+                    pieces = self._speech_pieces(video, src_start, src_start + duration)
+                for p_start, p_end in pieces:
+                    timeline.clips.append(self._clip(clip, video, "V1", p_start, p_end - p_start,
+                                                     cursor, section.type))
+                    cursor += p_end - p_start
             # B-roll cutaways sit on V2 over this section's main clips, spread
             # evenly and never running past the end of the section.
             span = cursor - section_start
@@ -110,6 +116,20 @@ class TimelineBuilder:
         # Persist to database.
         self._persist(timeline, plan, session_id)
         return timeline
+
+    def _speech_pieces(self, video: dict, start: float, end: float) -> list[tuple[float, float]]:
+        """Jump cuts: drop long silences inside a talking clip."""
+        from pathlib import Path
+
+        from backend.utils.media_tools import cached_silences, speech_pieces
+        try:
+            wav = Path(self.ctx.cache_path) / "audio" / f"{video['id']}.wav"
+            silences = cached_silences(self.ctx.cache_path, video["id"],
+                                       wav if wav.exists() else video["path"])
+        except Exception as exc:  # noqa: BLE001 - never fail a build over this
+            log.warning("silence detection failed", extra={"error": str(exc)})
+            return [(start, end)]
+        return speech_pieces(start, end, silences)
 
     def _clip(self, clip, video: dict, track: str, src_start: float, duration: float,
               start: float, label: str) -> TimelineClip:

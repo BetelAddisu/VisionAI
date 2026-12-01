@@ -63,6 +63,8 @@ class PlanInput:
     platform: str = "youtube"
     target_length: str = ""   # e.g. "8 minutes" or "short"/"medium"/"long"
     style: str = ""
+    # A style template (video inspiration or director preset), see creative/style.py.
+    template: dict | None = None
 
     @property
     def topic(self) -> str:
@@ -94,8 +96,19 @@ class AIPlanner:
 
         plan_input.platform = normalize_platform(plan_input.platform)
         platform_profile = profile_for(plan_input.platform)
+        tpl = plan_input.template
         if not (plan_input.target_length or "").strip():
-            plan_input.target_length = platform_profile["default_length"]
+            plan_input.target_length = (f"{float(tpl['duration']):.0f}s" if tpl and tpl.get("duration")
+                                        else platform_profile["default_length"])
+        if tpl:
+            from backend.creative.style import apply_template_hints, pacing_from_template
+            self._pace = pacing_from_template(tpl)
+            self._hints = apply_template_hints(tpl)
+        else:
+            self._pace = pacing_for(plan_input.platform, plan_input.target_length)
+            self._hints = {"remove_silences": platform_profile["aspect"] == "9:16",
+                           "burn_subtitles": platform_profile["aspect"] == "9:16",
+                           "broll_ratio": 0.4}
         target_seconds = min(self._target_seconds(plan_input), platform_profile["max_seconds"])
         sections = self._build_sections(plan_input, target_seconds)
         plan = EditPlan(
@@ -103,7 +116,12 @@ class AIPlanner:
             platform=plan_input.platform,
             target_length=plan_input.target_length or platform_profile["default_length"],
             sections=sections,
+            hints=dict(self._hints),
         )
+        if tpl:
+            plan.recommendations.insert(0, f"Style: {tpl.get('name', 'template')} — {tpl.get('summary', '')}")
+            for tip in (tpl.get("ai") or {}).get("how_to_recreate", [])[:5]:
+                plan.recommendations.append(f"From your inspiration: {tip}")
 
         # Ground clip selection against the real library.
         valid_ids = {v["id"] for v in self.ctx.repo.list_videos(self.ctx.project_id)}
@@ -159,8 +177,9 @@ class AIPlanner:
         topic = self._search_topic(plan_input)
         self._used_segments: set[str] = set()
         self._used_ranges: dict[str, list[tuple[float, float]]] = {}
-        pace_min, pace_max = pacing_for(plan_input.platform, plan_input.target_length)
-        min_len = 2.0 if target_seconds < 60 else 5.0
+        pace_min, pace_max = getattr(self, "_pace", None) or pacing_for(
+            plan_input.platform, plan_input.target_length)
+        min_len = min(2.0, pace_max) if target_seconds < 60 else 5.0
         story = self._story_beats(plan_input.script, target_seconds, pace_max)
         if story:
             # Story mode: one section per beat of the user's story, timed by length.
@@ -174,6 +193,8 @@ class AIPlanner:
                 else:
                     kind, label = "development", f"Beat {i}"
                 specs.append((kind, label, len(beat.split()) / total_words, beat))
+        elif self._template_structure(plan_input, target_seconds):
+            specs = self._template_structure(plan_input, target_seconds, topic=topic)
         else:
             specs = [(t["type"], t["label"], t["fraction"], t["query_hint"].format(topic=topic))
                      for t in SECTION_TEMPLATES]
@@ -187,6 +208,27 @@ class AIPlanner:
                 sections[-1].instructions.insert(0, f"Story beat: {query}")
             cursor += duration
         return sections
+
+    def _template_structure(self, plan_input: PlanInput, target_seconds: float, topic: str = ""):
+        """Sections copied from an inspiration's structure (label + share of time)."""
+        tpl = plan_input.template or {}
+        parts = [p for p in ((tpl.get("ai") or {}).get("structure") or [])
+                 if isinstance(p, dict) and p.get("label")]
+        total = float(tpl.get("duration") or 0)
+        if len(parts) < 2 or total <= 0:
+            return []
+        specs = []
+        for p in parts:
+            try:
+                share = max(0.03, (float(p.get("end", 0)) - float(p.get("start", 0))) / total)
+            except (TypeError, ValueError):
+                share = 1 / len(parts)
+            label = str(p["label"])[:30]
+            kind = "hook" if not specs else ("cta" if "action" in label.lower() else "development")
+            query = f"{topic} {p.get('what', '')}".strip() or topic
+            specs.append((kind, label, share, query))
+        scale = sum(s[2] for s in specs) or 1.0
+        return [(k, lbl, share / scale, q) for k, lbl, share, q in specs]
 
     @staticmethod
     def _story_beats(script: str, target_seconds: float, pace_max: float) -> list[str]:
@@ -263,8 +305,9 @@ class AIPlanner:
                 break
             filled += take(r, section_seconds - filled, query)
         if talk and clips:
-            # Cutaways: up to one B-roll shot per ~pace_max seconds of talking.
-            for r in visual[: max(1, int(filled // max(pace_max, 1.0)) // 2)]:
+            # Cutaways over the talking: how many follows the style (B-roll ratio).
+            ratio = float(getattr(self, "_hints", {}).get("broll_ratio", 0.4))
+            for r in visual[: max(1, round(filled * ratio / max(pace_max, 1.0)))]:
                 take(r, min(pace_max, filled), f"b-roll: {query}")
         else:
             shot_max = min(pace_max, 5.0)  # silent B-roll shots stay short
@@ -315,7 +358,8 @@ class AIPlanner:
         self._unresolved_buffer.append(message)
 
     def _section_instructions(self, section_type: str, plan_input: PlanInput) -> list[str]:
-        pace_min, pace_max = pacing_for(plan_input.platform, plan_input.target_length)
+        pace_min, pace_max = getattr(self, "_pace", None) or pacing_for(
+            plan_input.platform, plan_input.target_length)
         instr: list[str] = []
         if section_type == "hook":
             instr.append("Fast cut, capture attention in first seconds")
@@ -363,7 +407,8 @@ class AIPlanner:
             "ducking": "reduce music during voice by -8 dB",
         }
         plan.recommendations.append(
-            f"Target visual change interval: {pacing_for(plan_input.platform, plan_input.target_length)}")
+            "Target visual change interval: "
+            f"{getattr(self, '_pace', None) or pacing_for(plan_input.platform, plan_input.target_length)}")
         plan.recommendations.append(
             f"Subtitle style: {platform_profile['subtitle_style']}")
 

@@ -86,7 +86,7 @@
       dashboard: "Dashboard", projects: "Projects", media: "Media Library",
       search: "Search Footage", planner: "AI Planner", timeline: "Timeline",
       export: "Export & Render", settings: "Settings", story: "Story & Virality",
-      thumbnails: "Thumbnails",
+      thumbnails: "Thumbnails", inspiration: "Inspiration & Shorts",
     };
     viewTitle.textContent = titles[v] || v;
     render();
@@ -135,6 +135,7 @@
         case "settings": await renderSettings(); break;
         case "story": renderStory(); break;
         case "thumbnails": renderThumbnails(); break;
+        case "inspiration": await renderInspiration(); break;
       }
     } catch (e) {
       view.append(h("div", { class: "card" },
@@ -536,14 +537,16 @@
             h("label", {}, "Target length"),
             h("input", { class: "input", id: "pl-length", placeholder: "e.g. 30s, 1:30, 8 minutes (blank = platform default)" })),
           h("div", { class: "field" },
-            h("label", {}, "Audience"),
-            h("input", { class: "input", id: "pl-audience", placeholder: "developers" })),
+            h("label", {}, "Edit style"),
+            h("select", { class: "select", id: "pl-style" }, h("option", { value: "" }, "Platform default"))),
         ),
         h("button", { class: "btn", onclick: () => doPlan(pid) }, "Generate plan"),
         h("div", { class: "muted mt-8" },
           "The planner searches your footage (speech and visuals) and builds the edit from real clips. Parts with no matching footage are listed, never invented."),
       ),
     );
+    fillStyleSelect(pid, "pl-style", state._styleChoice);
+    state._styleChoice = null;
     if (state._storyDraft) {
       const d = state._storyDraft; state._storyDraft = null;
       document.getElementById("pl-brief").value = d.brief || "";
@@ -596,6 +599,7 @@
       script: document.getElementById("pl-script").value.trim(),
       platform: document.getElementById("pl-platform").value,
       target_length: document.getElementById("pl-length").value,
+      style_id: document.getElementById("pl-style").value,
       audience: document.getElementById("pl-audience").value.trim(),
     };
     toast("Generating plan…", "");
@@ -745,6 +749,8 @@
         h("button", { class: "btn btn-sm btn-ghost", onclick: () => renderTimeline() }, "← Back"),
         h("button", { class: "btn btn-sm btn-secondary", onclick: () => showEditReport(pid, tid || tl.id) },
           "Check virality of this edit"),
+        h("button", { class: "btn btn-sm btn-secondary", onclick: () => showPublishKit(pid, tid || tl.id) },
+          "Publishing kit"),
         h("button", { class: "btn btn-sm", onclick: () => {
           state._lastTimeline = tl; navigate("export");
         } }, "Export & render →"),
@@ -821,7 +827,10 @@
       let tj = t.timeline || {};
       if (!t.timeline && t.timeline_json) { try { tj = JSON.parse(t.timeline_json); } catch (e) {} }
       const tlPlatform = tj.platform || "youtube";
-      const selId = `rp-${t.id}`, subId = `rs-${t.id}`;
+      const selId = `rp-${t.id}`, subId = `rs-${t.id}`, musId = `rm-${t.id}`;
+      const hints = tj.hints || {};
+      const musicSel = h("select", { class: "select", id: musId }, h("option", { value: "" }, "No music"));
+      API.listMusic(pid).then(list => list.forEach(m => musicSel.append(h("option", { value: m }, m)))).catch(() => {});
       view.append(h("div", { class: "card" },
         h("div", { class: "flex justify-between items-center mb-16" },
           h("div", {},
@@ -833,13 +842,20 @@
           h("div", { class: "field" }, h("label", {}, "Render for"), platformSelect(selId, tlPlatform)),
           h("div", { class: "field" }, h("label", {}, "Subtitles"),
             h("label", { class: "checkbox" },
-              h("input", { type: "checkbox", id: subId, checked: true }), "Burn subtitles into the video")),
+              h("input", { type: "checkbox", id: subId, checked: hints.burn_subtitles !== false }), "Burn subtitles into the video")),
+          h("div", { class: "field" }, h("label", {}, "Background music (your own file, quieter under speech)"),
+            musicSel,
+            h("input", { type: "file", accept: "audio/*", class: "help mt-8", onchange: async (ev) => {
+              const f = ev.target.files[0]; if (!f) return;
+              try { const r = await API.uploadMusic(pid, f); musicSel.append(h("option", { value: r.name }, r.name));
+                musicSel.value = r.name; toast("Music added", "success"); } catch (e) { toast(e.message, "error"); }
+            } })),
         ),
         h("div", { class: "btn-row" },
           h("button", { class: "btn btn-sm", onclick: async () => {
             try {
               await API.renderTimeline(pid, t.id, document.getElementById(selId).value,
-                document.getElementById(subId).checked);
+                document.getElementById(subId).checked, document.getElementById(musId).value);
               toast("Rendering started — it appears below when done", "success");
               watchJobs(pid);
             } catch (e) { toast(e.message, "error"); }
@@ -954,6 +970,130 @@
       const r = await API.analyzeEdit(pid, tid);
       el.innerHTML = "";
       el.append(reportCard(r, "Edit check"));
+    } catch (e) { el.innerHTML = ""; toast(e.message, "error"); }
+  }
+
+  // ---- STYLES / INSPIRATION / SHORTS ----
+  async function fillStyleSelect(pid, id, selected) {
+    const sel = document.getElementById(id);
+    if (!sel) return;
+    try {
+      const st = await API.listStyles(pid);
+      const g1 = h("optgroup", { label: "Your inspirations" });
+      st.inspirations.forEach(t => g1.append(h("option", { value: t.id }, `${t.name} (${t.summary})`)));
+      const g2 = h("optgroup", { label: "Director presets" });
+      st.presets.forEach(t => g2.append(h("option", { value: t.id }, t.name)));
+      if (st.inspirations.length) sel.append(g1);
+      sel.append(g2);
+      if (selected) sel.value = selected;
+    } catch (e) { /* ignore */ }
+  }
+
+  async function renderInspiration() {
+    if (!requireProject()) return;
+    const pid = state.project.id;
+    const list = h("div", { id: "insp-list" });
+    view.append(
+      h("div", { class: "card" },
+        h("div", { class: "card-title" }, "Learn a style from a video you like"),
+        h("div", { class: "field" }, h("label", {}, "Inspiration video file (saved from TikTok, Instagram, Telegram, YouTube…)"),
+          h("input", { class: "input", id: "in-file", type: "file", accept: "video/*" })),
+        h("div", { class: "field" }, h("label", {}, "…or a YouTube link (needs a Gemini key)"),
+          h("input", { class: "input", id: "in-url", placeholder: "https://www.youtube.com/watch?v=…" })),
+        h("div", { class: "field" }, h("label", {}, "Name (optional)"),
+          h("input", { class: "input", id: "in-name", placeholder: "e.g. Coffee creator TikTok" })),
+        h("button", { class: "btn", onclick: async () => {
+          const fd = new FormData();
+          const f = document.getElementById("in-file").files[0];
+          if (f) fd.append("video", f);
+          fd.append("youtube_url", document.getElementById("in-url").value.trim());
+          fd.append("name", document.getElementById("in-name").value.trim());
+          if (!f && !document.getElementById("in-url").value.trim()) return toast("Choose a video or paste a YouTube link", "error");
+          toast("Studying the video… (up to a minute)", "");
+          try { await API.addInspiration(pid, fd); toast("Style saved", "success"); loadStyles(pid); }
+          catch (e) { toast(e.message, "error"); }
+        } }, "Learn this style"),
+        h("div", { class: "help mt-8" },
+          "Only the style is learned (rhythm, hook speed, length, captions, structure, mood). The video itself is deleted after analysis and never used in your edits. ",
+          "TikTok, Instagram and Telegram links can't be read directly — save the video and upload the file."),
+      ),
+      list,
+      h("div", { class: "card" },
+        h("div", { class: "card-title" }, "Automatic Shorts from your long videos"),
+        h("div", { class: "grid grid-3" },
+          h("div", { class: "field" }, h("label", {}, "Platform"), platformSelect("sh-platform", "tiktok")),
+          h("div", { class: "field" }, h("label", {}, "Length of each short (seconds)"),
+            h("input", { class: "input", id: "sh-len", type: "number", value: "30", min: "8" })),
+          h("div", { class: "field" }, h("label", {}, "How many"),
+            h("input", { class: "input", id: "sh-count", type: "number", value: "3", min: "1", max: "10" })),
+        ),
+        h("button", { class: "btn", onclick: async () => {
+          const out = document.getElementById("sh-out");
+          out.innerHTML = ""; out.append(h("div", { class: "muted" }, "Finding the strongest moments…"));
+          try {
+            const r = await API.makeShorts(pid, { platform: document.getElementById("sh-platform").value,
+              length: parseFloat(document.getElementById("sh-len").value) || 30,
+              count: parseInt(document.getElementById("sh-count").value) || 3 });
+            out.innerHTML = "";
+            out.append(h("div", { class: "list" }, ...r.shorts.map(s => h("div", { class: "list-row" },
+              h("div", {}, h("div", { class: "primary" }, `${s.title}`),
+                h("div", { class: "secondary" }, `${s.video} ${fmtTime(s.start)}–${fmtTime(s.end)} · ${s.duration}s · score ${s.score}`),
+                h("div", { class: "help" }, s.why || s.text)),
+              h("button", { class: "btn btn-sm", onclick: () => showTimeline(pid, s.timeline_id) }, "Open")))),
+              h("div", { class: "help mt-8" }, "Each short is a normal timeline: open it, check it, then Export & Render."));
+          } catch (e) { out.innerHTML = ""; toast(e.message, "error"); }
+        } }, "Make shorts"),
+        h("div", { class: "help mt-8" }, "Picks moments with a strong first line, curiosity, emotion and a payoff; adds B-roll, removes pauses, captions on. With a free AI key the AI picks and titles them."),
+        h("div", { id: "sh-out", class: "mt-8" }),
+      ),
+    );
+    loadStyles(pid);
+  }
+
+  async function loadStyles(pid) {
+    const el = document.getElementById("insp-list");
+    if (!el) return;
+    try {
+      const st = await API.listStyles(pid);
+      el.innerHTML = "";
+      const card = h("div", { class: "card" }, h("div", { class: "card-title" }, "Your styles"));
+      const row = (t, removable) => {
+        const ai = t.ai || {};
+        return h("div", { class: "list-row" },
+          h("div", {},
+            h("div", { class: "primary" }, t.name),
+            h("div", { class: "secondary" }, t.summary || ""),
+            ai.why_it_works ? h("div", { class: "help" }, "Why it works: " + ai.why_it_works) : null,
+            ai.hook_technique ? h("div", { class: "help" }, "Hook: " + ai.hook_technique) : null),
+          h("div", { class: "btn-row" },
+            h("button", { class: "btn btn-sm", onclick: () => { state._styleChoice = t.id; navigate("planner"); } }, "Use in planner"),
+            removable ? h("button", { class: "btn btn-sm btn-ghost", onclick: async () => {
+              await API.deleteStyle(pid, t.id); loadStyles(pid); } }, "Delete") : null));
+      };
+      card.append(h("div", { class: "list" },
+        ...st.inspirations.map(t => row(t, true)),
+        ...st.presets.map(t => row(t, false))));
+      el.append(card);
+    } catch (e) { el.textContent = e.message; }
+  }
+
+  async function showPublishKit(pid, tid) {
+    const el = document.getElementById("edit-report");
+    el.innerHTML = ""; el.append(h("div", { class: "muted mb-16" }, "Writing…"));
+    try {
+      const k = await API.publishKit(pid, tid);
+      el.innerHTML = "";
+      const copyBox = (label, text) => h("div", { class: "field" }, h("label", {}, label),
+        h("textarea", { class: "textarea", style: "min-height:70px", value: text, readOnly: true }));
+      el.append(h("div", { class: "card" },
+        h("div", { class: "card-title" }, `Publishing kit — ${platformLabel(k.platform)}`),
+        h("div", { class: "stat-label mb-8" }, "Title ideas"),
+        ...k.titles.map(t => h("span", { class: "chip" }, t)),
+        copyBox("Description", k.description),
+        copyBox("Hashtags", (k.hashtags || []).join(" ")),
+        copyBox("Pinned comment", k.pinned_comment),
+        ...(k.notes || []).map(n => h("div", { class: "help" }, n)),
+        h("div", { class: "help mt-8" }, `Written by: ${k.engine}`)));
     } catch (e) { el.innerHTML = ""; toast(e.message, "error"); }
   }
 

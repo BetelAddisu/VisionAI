@@ -308,6 +308,27 @@ class Repository:
             """INSERT OR REPLACE INTO vision_cache (image_hash, provider, result_json, created_at)
                VALUES (?,?,?,?);""", (image_hash, provider, result_json, _now()))
 
+    # ---- Style templates (video inspiration) ---------------------------
+    def save_style_template(self, template: dict) -> str:
+        self.db.execute(
+            """INSERT OR REPLACE INTO style_templates (id, name, source, template_json, created_at)
+               VALUES (?,?,?,?,?);""",
+            (template["id"], template.get("name", "Inspiration"), template.get("source", "video"),
+             json.dumps(template), _now()))
+        return template["id"]
+
+    def list_style_templates(self) -> list[dict[str, Any]]:
+        rows = self.db.query_all("SELECT template_json FROM style_templates ORDER BY created_at DESC;")
+        return [json.loads(r["template_json"]) for r in rows]
+
+    def get_style_template(self, template_id: str) -> dict[str, Any] | None:
+        row = self.db.query_one("SELECT template_json FROM style_templates WHERE id = ?;",
+                                (template_id,))
+        return json.loads(row["template_json"]) if row else None
+
+    def delete_style_template(self, template_id: str) -> None:
+        self.db.execute("DELETE FROM style_templates WHERE id = ?;", (template_id,))
+
     # ---- Frames / objects / quality ------------------------------------
     def add_frame(self, *, video_id: str, timestamp: float, image_path: str) -> str:
         fid = _uuid()

@@ -32,11 +32,16 @@ def call(method: str, path: str, body=None, timeout=600):
         return json.loads(r.read().decode() or "null")
 
 
-def multipart(path: str, fields: dict[str, str], timeout=600):
+def multipart(path: str, fields: dict[str, str], timeout=600, files=None):
     boundary = uuid.uuid4().hex
     body = b"".join(
         f'--{boundary}\r\nContent-Disposition: form-data; name="{k}"\r\n\r\n{v}\r\n'.encode()
-        for k, v in fields.items()) + f"--{boundary}--\r\n".encode()
+        for k, v in fields.items())
+    for k, file_path in (files or {}).items():
+        body += (f'--{boundary}\r\nContent-Disposition: form-data; name="{k}"; '
+                 f'filename="{Path(file_path).name}"\r\nContent-Type: application/octet-stream\r\n\r\n').encode()
+        body += Path(file_path).read_bytes() + b"\r\n"
+    body += f"--{boundary}--\r\n".encode()
     req = urllib.request.Request(BASE + path, data=body, method="POST", headers={
         "Content-Type": f"multipart/form-data; boundary={boundary}"})
     with urllib.request.urlopen(req, timeout=timeout) as r:
@@ -118,13 +123,22 @@ def main() -> int:
                     "platform": "tiktok"})
         assert 0 <= rep["score"] <= 100
 
+        step("video inspiration + director preset")
+        insp = multipart(f"/projects/{pid}/inspiration", {"name": "Smoke inspiration"},
+                         files={"video": str(media / "pattern.mp4")})
+        assert insp.get("summary"), insp
+        styles = call("GET", f"/projects/{pid}/styles")
+        assert styles["inspirations"] and styles["presets"]
+
         step("plan + timeline")
         plan = call("POST", f"/projects/{pid}/plan", {
             "brief": "colourful patterns", "script": "A fractal. A test pattern. A blue screen.",
-            "platform": "tiktok", "target_length": "9s"})
+            "platform": "tiktok", "target_length": "9s", "style_id": "preset:fast_tiktok"})
         assert any(s["clips"] for s in plan["plan"]["sections"]), plan
         tl = call("POST", f"/projects/{pid}/timelines", {"session_id": plan["session_id"]})
         tid = tl["timeline_id"]
+        kit = call("POST", f"/projects/{pid}/timelines/{tid}/publish-kit")
+        assert kit["titles"], kit
 
         step("render MP4 + CapCut pack + DaVinci XML + thumbnails")
         call("POST", f"/projects/{pid}/timelines/{tid}/render", {"burn_subtitles": True})

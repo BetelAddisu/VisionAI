@@ -28,25 +28,8 @@ def build_timeline(payload: BuildTimelineRequest,
     session = ctx.repo.get_planner_session(payload.session_id)
     if not session or not session.get("plan"):
         raise HTTPException(status_code=404, detail="Plan session not found")
-    from backend.planner.types import EditPlan, PlanClip, PlanSection
-    plan_dict = session["plan"]
-    sections = []
-    for s in plan_dict.get("sections", []):
-        clips = [PlanClip(**c) for c in s.get("clips", [])]
-        sections.append(PlanSection(
-            type=s["type"], label=s["label"], target_start=s.get("target_start", 0),
-            target_duration=s.get("target_duration", 0), clips=clips,
-            instructions=s.get("instructions", [])))
-    plan = EditPlan(
-        title=plan_dict.get("title", "AI Edit"),
-        platform=plan_dict.get("platform", "youtube"),
-        target_length=plan_dict.get("target_length", ""),
-        sections=sections,
-        recommendations=plan_dict.get("recommendations", []),
-        color_recommendation=plan_dict.get("color_recommendation", {}),
-        music_recommendation=plan_dict.get("music_recommendation", {}),
-        unresolved=plan_dict.get("unresolved", []),
-    )
+    from backend.planner.types import EditPlan
+    plan = EditPlan.from_dict(session["plan"])
     builder = TimelineBuilder(ctx)
     timeline = builder.build(plan, session_id=payload.session_id, name=payload.name)
     return {"timeline_id": timeline.id, "timeline": timeline.to_dict()}
@@ -96,6 +79,8 @@ def export_timeline_srt(timeline_id: str,
 class RenderRequest(BaseModel):
     platform: str | None = None       # default: the timeline's platform
     burn_subtitles: bool = True
+    music: str | None = None           # a file uploaded via /music (your own track)
+    music_volume: float = 0.25
 
 
 @router.post("/projects/{project_id}/timelines/{timeline_id}/render")
@@ -106,7 +91,8 @@ def render_timeline(timeline_id: str, payload: RenderRequest,
         raise HTTPException(status_code=404, detail="Timeline not found")
     job_id = ctx.repo.create_job(project_id=ctx.project_id, job_type="render", payload={
         "timeline_id": timeline_id, "platform": payload.platform,
-        "burn_subtitles": payload.burn_subtitles})
+        "burn_subtitles": payload.burn_subtitles, "music": payload.music,
+        "music_volume": payload.music_volume})
     container.worker.start_background()
     return {"job_id": job_id, "status": "pending"}
 

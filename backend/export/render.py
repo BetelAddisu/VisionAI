@@ -58,10 +58,47 @@ def filter_file_option(exe: str) -> list[str]:
     return option
 
 
-def _fit(w: int, h: int) -> str:
-    """Scale to cover the frame, then centre-crop (vertical from horizontal = centre crop)."""
-    return (f"scale={w}:{h}:force_original_aspect_ratio=increase,crop={w}:{h},"
+def _fit(w: int, h: int, focus_x: float | None = None) -> str:
+    """Scale to cover the frame, then crop. ``focus_x`` (0-1) keeps that part
+    of a wide shot in a vertical frame (e.g. the speaker's face)."""
+    if focus_x is None:
+        return (f"scale={w}:{h}:force_original_aspect_ratio=increase,crop={w}:{h},"
+                f"setsar=1,format=yuv420p")
+    return (f"scale={w}:{h}:force_original_aspect_ratio=increase,"
+            f"crop={w}:{h}:'min(max(iw*{focus_x:.3f}-{w}/2,0),iw-{w})':'(ih-{h})/2',"
             f"setsar=1,format=yuv420p")
+
+
+def face_focus(video_path: str, t: float) -> float | None:
+    """Horizontal position (0-1) of the biggest face at time t, or None."""
+    try:
+        import cv2
+
+        from backend.creative.thumbnails import detect_faces, grab_frame
+        frame = grab_frame(video_path, t)
+        if frame is None:
+            return None
+        faces = detect_faces(frame)
+        if not faces:
+            return None
+        x, _, fw, _ = max(faces, key=lambda f: f[2] * f[3])
+        return (x + fw / 2) / frame.shape[1]
+    except Exception:  # noqa: BLE001 - reframing is a nice-to-have
+        return None
+
+
+_STOP = {"the", "and", "you", "your", "that", "this", "with", "for", "are", "was", "have",
+         "but", "not", "from", "they", "what", "when", "just", "like", "will", "then"}
+
+
+def emphasis_word(text: str) -> str:
+    """The word to highlight: the longest meaningful word (numbers win)."""
+    words = [w.strip(".,!?;:\"'()") for w in text.split()]
+    nums = [w for w in words if any(c.isdigit() for c in w)]
+    if nums:
+        return nums[0]
+    cands = [w for w in words if len(w) >= 4 and w.lower() not in _STOP]
+    return max(cands, key=len) if cands else ""
 
 
 def subtitle_image(text: str, path: Path, width: int, vertical: bool,
@@ -82,18 +119,35 @@ def subtitle_image(text: str, path: Path, width: int, vertical: bool,
     img = Image.new("RGBA", (width, img_h), (0, 0, 0, 0))
     draw = ImageDraw.Draw(img)
     y = max(0, (img_h - text_h) // 2) if height else size // 4
+    accent = emphasis_word(text) if vertical else ""   # TikTok-style key word
+    space = draw.textbbox((0, 0), " ", font=font)[2]
     for ln, box in zip(lines, boxes):
         x = (width - (box[2] - box[0])) // 2
-        draw.text((x, y), ln, font=font, fill=(255, 255, 255, 255),
-                  stroke_width=stroke, stroke_fill=(0, 0, 0, 255))
+        for word in ln.split(" "):
+            colour = (255, 214, 0, 255) if accent and word.strip(".,!?;:\"'()") == accent \
+                else (255, 255, 255, 255)
+            draw.text((x, y), word, font=font, fill=colour, stroke_width=stroke,
+                      stroke_fill=(0, 0, 0, 255))
+            x += draw.textbbox((0, 0), word, font=font, stroke_width=stroke)[2] - stroke + space
         y += line_h
     img.save(path)
     return path
 
 
+def _focus_for(clip, media_info: dict[str, dict], vertical: bool) -> float | None:
+    """Follow the face only when a wide shot goes into a vertical frame."""
+    info = media_info.get(clip.video_id, {})
+    if not vertical or not info.get("width") or not info.get("height"):
+        return None
+    if info["width"] <= info["height"]:
+        return None
+    return face_focus(clip.source_path, (clip.source_start + clip.source_end) / 2)
+
+
 def build_render_command(timeline: Timeline, output: Path, *, media_info: dict[str, dict],
                          work_dir: Path, burn_subtitles: bool = True,
-                         platform: str | None = None) -> list[str]:
+                         platform: str | None = None, music_path: str | None = None,
+                         music_volume: float = 0.25) -> list[str]:
     profile = profile_for(platform or timeline.platform)
     w, h = profile["width"], profile["height"]
     vertical = h > w
@@ -113,7 +167,8 @@ def build_render_command(timeline: Timeline, output: Path, *, media_info: dict[s
         args += ["-ss", f"{clip.source_start:.3f}", "-t", f"{dur:.3f}", "-i", clip.source_path]
         v = idx
         idx += 1
-        filters.append(f"[{v}:v]{_fit(w, h)},fps={fps},trim=duration={dur:.3f},setpts=PTS-STARTPTS[v{v}]")
+        focus = _focus_for(clip, media_info, vertical)
+        filters.append(f"[{v}:v]{_fit(w, h, focus)},fps={fps},trim=duration={dur:.3f},setpts=PTS-STARTPTS[v{v}]")
         if media_info.get(clip.video_id, {}).get("has_audio", True):
             filters.append(f"[{v}:a]aresample=48000,aformat=channel_layouts=stereo,"
                            f"atrim=duration={dur:.3f},asetpts=PTS-STARTPTS[a{v}]")
@@ -129,7 +184,7 @@ def build_render_command(timeline: Timeline, output: Path, *, media_info: dict[s
     for clip in overlays:
         dur = max(0.04, clip.source_end - clip.source_start)
         args += ["-ss", f"{clip.source_start:.3f}", "-t", f"{dur:.3f}", "-i", clip.source_path]
-        filters.append(f"[{idx}:v]{_fit(w, h)},fps={fps},trim=duration={dur:.3f},"
+        filters.append(f"[{idx}:v]{_fit(w, h, _focus_for(clip, media_info, vertical))},fps={fps},trim=duration={dur:.3f},"
                        f"setpts=PTS-STARTPTS+{clip.timeline_start:.3f}/TB[o{n}]")
         end = clip.timeline_start + dur
         filters.append(f"[{layer}][o{n}]overlay=0:0:enable='between(t,{clip.timeline_start:.3f},"
@@ -170,12 +225,24 @@ def build_render_command(timeline: Timeline, output: Path, *, media_info: dict[s
         layer = "subbed"
         idx += 1
 
+    audio_out = "aout"
+    if music_path and Path(music_path).exists():
+        # Your own music under the edit, automatically quieter while someone talks.
+        args += ["-stream_loop", "-1", "-i", str(music_path)]
+        filters.append(f"[{idx}:a]aresample=48000,aformat=channel_layouts=stereo,"
+                       f"atrim=duration={timeline.duration:.3f},volume={music_volume:.2f}[mus]")
+        filters.append("[aout]asplit=2[voice][key]")
+        filters.append("[mus][key]sidechaincompress=threshold=0.02:ratio=10:attack=15:release=350[ducked]")
+        filters.append("[voice][ducked]amix=inputs=2:duration=first:normalize=0[amixed]")
+        audio_out = "amixed"
+        idx += 1
+
     graph = ";\n".join(filters)
     script = work_dir / "filtergraph.txt"
     script.write_text(graph, encoding="utf-8")
     # Long edits make very long commands (Windows limit ~32k chars): use a file.
     args += filter_file_option(exe) + [str(script)]
-    args += ["-map", f"[{layer}]", "-map", "[aout]",
+    args += ["-map", f"[{layer}]", "-map", f"[{audio_out}]",
              "-c:v", "libx264", "-preset", "veryfast", "-crf", "21", "-r", f"{fps}",
              "-c:a", "aac", "-b:a", "160k", "-movflags", "+faststart",
              "-t", f"{timeline.duration:.3f}", str(output)]
@@ -184,11 +251,13 @@ def build_render_command(timeline: Timeline, output: Path, *, media_info: dict[s
 
 def render_mp4(timeline: Timeline, output: Path, *, media_info: dict[str, dict],
                work_dir: Path, burn_subtitles: bool = True, platform: str | None = None,
+               music_path: str | None = None, music_volume: float = 0.25,
                timeout: int = 4 * 3600) -> Path:
     work_dir.mkdir(parents=True, exist_ok=True)
     output.parent.mkdir(parents=True, exist_ok=True)
     cmd = build_render_command(timeline, output, media_info=media_info, work_dir=work_dir,
-                               burn_subtitles=burn_subtitles, platform=platform)
+                               burn_subtitles=burn_subtitles, platform=platform,
+                               music_path=music_path, music_volume=music_volume)
     log.info("render start", extra={"action": "render", "status": "start",
                                     "timeline_id": timeline.id, "path": str(output)})
     proc = subprocess.run(cmd, capture_output=True, text=True, timeout=timeout)

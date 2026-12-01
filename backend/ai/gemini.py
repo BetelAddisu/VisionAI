@@ -66,7 +66,10 @@ class GeminiClient:
 
     def generate(self, prompt: str, *, images: list[str | Path] | None = None,
                  system: str = "", json_mode: bool = False, temperature: float = 0.3,
-                 max_tokens: int = 4096, image_width: int = 512) -> str:
+                 max_tokens: int = 4096, image_width: int = 512,
+                 extra_parts: list[dict] | None = None) -> str:
+        """``extra_parts`` are raw Gemini parts, e.g. a public YouTube link:
+        {"file_data": {"file_uri": "https://www.youtube.com/watch?v=..."}}."""
         if not self.api_key:
             raise ProviderUnavailable("No Gemini API key configured")
         import time
@@ -74,7 +77,7 @@ class GeminiClient:
         from backend.ai.http import QuotaExceeded
         if _quota_blocked_until.get(self.api_key, 0) > time.time():
             raise QuotaExceeded("Gemini free-tier limit reached recently; using offline models for now")
-        parts: list[dict] = []
+        parts: list[dict] = list(extra_parts or [])
         for i, img in enumerate(images or []):
             parts.append({"text": f"Image {i + 1}:"})
             parts.append(_image_part(img, image_width))

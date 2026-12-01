@@ -58,6 +58,22 @@ class EditPlan:
     color_recommendation: dict[str, Any] = field(default_factory=dict)
     music_recommendation: dict[str, Any] = field(default_factory=dict)
     unresolved: list[str] = field(default_factory=list)
+    # Style hints from a template (silence removal, captions, b-roll amount...).
+    hints: dict[str, Any] = field(default_factory=dict)
+
+    @classmethod
+    def from_dict(cls, d: dict[str, Any]) -> "EditPlan":
+        sections = [PlanSection(
+            type=s["type"], label=s["label"], target_start=s.get("target_start", 0),
+            target_duration=s.get("target_duration", 0),
+            clips=[PlanClip(**c) for c in s.get("clips", [])],
+            instructions=s.get("instructions", [])) for s in d.get("sections", [])]
+        return cls(title=d.get("title", "AI Edit"), platform=d.get("platform", "youtube"),
+                   target_length=d.get("target_length", ""), sections=sections,
+                   recommendations=d.get("recommendations", []),
+                   color_recommendation=d.get("color_recommendation", {}),
+                   music_recommendation=d.get("music_recommendation", {}),
+                   unresolved=d.get("unresolved", []), hints=d.get("hints", {}))
 
     def to_dict(self) -> dict[str, Any]:
         return {
@@ -69,6 +85,7 @@ class EditPlan:
             "color_recommendation": dict(self.color_recommendation),
             "music_recommendation": dict(self.music_recommendation),
             "unresolved": list(self.unresolved),
+            "hints": dict(self.hints),
         }
 
     def all_clips(self) -> list[PlanClip]:

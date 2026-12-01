@@ -81,11 +81,31 @@ const API = (() => {
     keyframeUrl: (pid, sid) => `/api/projects/${pid}/visual/${sid}/keyframe`,
 
     // Render / CapCut / exports
-    renderTimeline: (pid, tid, platform, burn_subtitles) =>
-      req(`/projects/${pid}/timelines/${tid}/render`, { method: "POST", body: { platform, burn_subtitles } }),
+    renderTimeline: (pid, tid, platform, burn_subtitles, music) =>
+      req(`/projects/${pid}/timelines/${tid}/render`, { method: "POST", body: { platform, burn_subtitles, music: music || null } }),
     capcutPack: (pid, tid) => req(`/projects/${pid}/timelines/${tid}/capcut`, { method: "POST" }),
     listExports: (pid) => req(`/projects/${pid}/exports`),
     downloadUrl: (pid, path) => `/api/projects/${pid}/exports/download?path=${encodeURIComponent(path)}`,
+
+    // Inspiration / styles / shorts / publishing / music
+    listStyles: (pid) => req(`/projects/${pid}/styles`),
+    deleteStyle: (pid, id) => req(`/projects/${pid}/styles/${id}`, { method: "DELETE" }),
+    addInspiration: async (pid, formData) => {
+      const res = await fetch(`/api/projects/${pid}/inspiration`, { method: "POST", body: formData });
+      const data = await res.json().catch(() => ({}));
+      if (!res.ok) throw new Error(data.detail || `HTTP ${res.status}`);
+      return data;
+    },
+    makeShorts: (pid, body) => req(`/projects/${pid}/shorts`, { method: "POST", body }),
+    publishKit: (pid, tid) => req(`/projects/${pid}/timelines/${tid}/publish-kit`, { method: "POST" }),
+    listMusic: (pid) => req(`/projects/${pid}/music`),
+    uploadMusic: async (pid, file) => {
+      const fd = new FormData(); fd.append("music", file);
+      const res = await fetch(`/api/projects/${pid}/music`, { method: "POST", body: fd });
+      const data = await res.json().catch(() => ({}));
+      if (!res.ok) throw new Error(data.detail || `HTTP ${res.status}`);
+      return data;
+    },
 
     // Creative
     analyzeStory: (pid, body) => req(`/projects/${pid}/story/analyze`, { method: "POST", body }),

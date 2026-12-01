@@ -68,9 +68,16 @@ def handle_render(job: dict, ctx) -> None:
     while out.exists():
         out = out_dir / f"{base}_{n}.mp4"
         n += 1
+    music_path = None
+    if payload.get("music"):
+        candidate = (Path(ctx.cache_path) / "music" / Path(payload["music"]).name)
+        if candidate.exists():
+            music_path = str(candidate)
     render_mp4(timeline, out, media_info=media_info_for(ctx, timeline),
                work_dir=Path(ctx.cache_path) / "render_work" / job["id"],
-               burn_subtitles=bool(payload.get("burn_subtitles", True)), platform=platform)
+               burn_subtitles=bool(payload.get("burn_subtitles", True)), platform=platform,
+               music_path=music_path,
+               music_volume=max(0.0, min(1.0, float(payload.get("music_volume") or 0.25))))
     log.info("render job done", extra={"job_id": job["id"], "path": str(out)})
 
 

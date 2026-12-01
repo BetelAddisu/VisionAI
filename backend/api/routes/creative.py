@@ -87,3 +87,116 @@ def make_thumbnails(title: str = Form(""), text: str = Form(""), platform: str =
     for t in result["thumbnails"]:
         t["export_path"] = Path(t["path"]).relative_to(root).as_posix()
     return result
+
+
+# ---- Video inspiration / style templates ----------------------------------
+VIDEO_EXT = {".mp4", ".mov", ".m4v", ".webm", ".mkv", ".avi"}
+
+
+@router.get("/projects/{project_id}/styles")
+def list_styles(ctx: ProjectContext = Depends(get_project_context)) -> dict[str, Any]:
+    from backend.creative.style import preset_templates
+    return {"presets": preset_templates(), "inspirations": ctx.repo.list_style_templates()}
+
+
+@router.post("/projects/{project_id}/inspiration")
+def add_inspiration(name: str = Form(""), youtube_url: str = Form(""),
+                    video: UploadFile | None = File(None),
+                    ctx: ProjectContext = Depends(get_project_context)) -> dict[str, Any]:
+    from backend.creative.style import analyze_inspiration
+    url = youtube_url.strip()
+    if url and not ("youtube.com/" in url or "youtu.be/" in url):
+        raise HTTPException(status_code=400, detail=(
+            "Only YouTube links can be read directly (through Google's Gemini). For TikTok, "
+            "Instagram or Telegram, save the video first and upload the file."))
+    path = None
+    folder = Path(ctx.cache_path) / "inspiration"
+    if video is not None and video.filename:
+        ext = Path(video.filename).suffix.lower()
+        if ext not in VIDEO_EXT:
+            raise HTTPException(status_code=400, detail="Inspiration must be a video file (mp4, mov, webm…).")
+        folder.mkdir(parents=True, exist_ok=True)
+        path = folder / f"{uuid.uuid4().hex}{ext}"
+        with path.open("wb") as f:
+            shutil.copyfileobj(video.file, f, length=1024 * 1024)
+    if not path and not url:
+        raise HTTPException(status_code=400, detail="Upload a video or paste a YouTube link.")
+    try:
+        tpl = analyze_inspiration(video_path=str(path) if path else None, youtube_url=url or None,
+                                  name=name.strip() or (video.filename if path else "YouTube inspiration"),
+                                  gemini=gemini_client())
+    except (RuntimeError, ValueError) as exc:
+        raise HTTPException(status_code=400, detail=str(exc)) from exc
+    finally:
+        if path and path.exists():
+            path.unlink()  # only the style is kept, never the other creator's video
+    tpl["youtube_url"] = url or None
+    ctx.repo.save_style_template(tpl)
+    return tpl
+
+
+@router.delete("/projects/{project_id}/styles/{style_id}")
+def delete_style(style_id: str, ctx: ProjectContext = Depends(get_project_context)) -> dict:
+    ctx.repo.delete_style_template(style_id)
+    return {"deleted": True}
+
+
+# ---- Automatic Shorts, publishing kit, background music --------------------
+class ShortsRequest(BaseModel):
+    count: int = 3
+    platform: str = "tiktok"
+    length: float = 30
+    video_id: str | None = None
+
+
+@router.post("/projects/{project_id}/shorts")
+def make_shorts(payload: ShortsRequest,
+                ctx: ProjectContext = Depends(get_project_context)) -> dict[str, Any]:
+    from backend.ai import get_llm_provider
+    from backend.creative.shorts import generate_shorts
+    try:
+        shorts = generate_shorts(ctx, count=max(1, min(payload.count, 10)),
+                                 platform=payload.platform, length=max(8.0, payload.length),
+                                 video_id=payload.video_id, llm=get_llm_provider(get_settings()))
+    except RuntimeError as exc:
+        raise HTTPException(status_code=400, detail=str(exc)) from exc
+    return {"shorts": shorts}
+
+
+@router.post("/projects/{project_id}/timelines/{timeline_id}/publish-kit")
+def publish_kit(timeline_id: str,
+                ctx: ProjectContext = Depends(get_project_context)) -> dict[str, Any]:
+    from backend.ai import get_llm_provider
+    from backend.creative.publish import build_publish_kit
+    from backend.timeline.models import Timeline
+    record = ctx.repo.get_timeline(timeline_id)
+    if not record:
+        raise HTTPException(status_code=404, detail="Timeline not found")
+    return build_publish_kit(ctx, Timeline.from_record(record), llm=get_llm_provider(get_settings()))
+
+
+AUDIO_EXT = {".mp3", ".wav", ".m4a", ".aac", ".ogg", ".flac"}
+
+
+def music_dir(ctx) -> Path:
+    d = Path(ctx.cache_path) / "music"
+    d.mkdir(parents=True, exist_ok=True)
+    return d
+
+
+@router.get("/projects/{project_id}/music")
+def list_music(ctx: ProjectContext = Depends(get_project_context)) -> list[str]:
+    return sorted(p.name for p in music_dir(ctx).iterdir() if p.suffix.lower() in AUDIO_EXT)
+
+
+@router.post("/projects/{project_id}/music")
+def upload_music(music: UploadFile = File(...),
+                 ctx: ProjectContext = Depends(get_project_context)) -> dict[str, Any]:
+    from backend.export.davinci import safe_name
+    ext = Path(music.filename or "").suffix.lower()
+    if ext not in AUDIO_EXT:
+        raise HTTPException(status_code=400, detail="Music must be an audio file (mp3, wav, m4a…).")
+    name = safe_name(Path(music.filename).stem, 50) + ext
+    with (music_dir(ctx) / name).open("wb") as f:
+        shutil.copyfileobj(music.file, f, length=1024 * 1024)
+    return {"name": name}
