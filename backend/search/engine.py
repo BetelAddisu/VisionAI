@@ -180,7 +180,6 @@ class SearchEngine:
                 matched = sum(1 for k in keywords if k in hay)
                 candidates[key]["keyword"] = max(candidates[key]["keyword"],
                                                  matched / max(1, len(keywords)))
-                candidates[key]["visual"] = float(row.get("broll_score") or 0.5)
                 meta[key] = row
 
         clip = self.clip
@@ -198,7 +197,6 @@ class SearchEngine:
                         continue
                     meta[key] = seg
                 candidates[key]["semantic"] = max(candidates[key]["semantic"], score)
-                candidates[key]["visual"] = float(meta[key].get("broll_score") or 0.5)
 
     def _semantic_search(self, query_vec: list[float], source_type: str,
                          model_version: str, limit: int) -> dict[str, float]:

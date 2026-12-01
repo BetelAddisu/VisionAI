@@ -306,3 +306,30 @@ body {
 .mt-8 { margin-top: 8px; } .mt-16 { margin-top: 16px; } .mb-8 { margin-bottom: 8px; } .mb-16 { margin-bottom: 16px; }
 .flex { display: flex; } .items-center { align-items: center; } .justify-between { justify-content: space-between; } .gap-8 { gap: 8px; } .gap-12 { gap: 12px; }
 .w-full { width: 100%; }
+
+/* ---- New: visual search, virality, thumbnails ---- */
+.result-body { display: flex; gap: 12px; align-items: flex-start; }
+.kf-thumb { width: 140px; height: 79px; object-fit: cover; border-radius: var(--radius-sm); background: #000; flex-shrink: 0; }
+.kf-grid { display: grid; grid-template-columns: repeat(auto-fill, minmax(180px, 1fr)); gap: 12px; }
+.kf-card { background: var(--bg-elevated); border: 1px solid var(--border); border-radius: var(--radius-sm); overflow: hidden; }
+.kf-card img { width: 100%; height: 100px; object-fit: cover; display: block; background: #000; }
+.kf-card div { padding: 6px 8px; font-size: 11.5px; color: var(--text-dim); }
+.score-big { font-size: 46px; font-weight: 800; line-height: 1; }
+.score-ring { display: flex; align-items: center; gap: 18px; }
+.crit-row { display: grid; grid-template-columns: 170px 1fr 44px; gap: 10px; align-items: center; padding: 8px 0; border-bottom: 1px solid var(--border); font-size: 13px; }
+.crit-row:last-child { border-bottom: none; }
+.crit-tip { grid-column: 2 / 4; font-size: 12px; color: var(--amber); }
+.chip { display: inline-block; background: var(--bg-elevated); border: 1px solid var(--border); border-radius: 999px; padding: 4px 10px; margin: 3px 4px 3px 0; font-size: 12.5px; }
+.thumb-grid { display: grid; grid-template-columns: repeat(auto-fill, minmax(300px, 1fr)); gap: 14px; }
+.thumb-grid img { width: 100%; border-radius: var(--radius-sm); display: block; border: 1px solid var(--border); }
+.thumb-grid.vertical { grid-template-columns: repeat(auto-fill, minmax(180px, 1fr)); }
+.key-row { display: grid; grid-template-columns: 110px 1fr auto auto; gap: 10px; align-items: center; margin-bottom: 10px; }
+.help { font-size: 12px; color: var(--text-muted); }
+.help a { color: var(--accent); }
+.checkbox { display: flex; align-items: center; gap: 8px; font-size: 13px; color: var(--text-dim); }
+@media (max-width: 700px) {
+  .crit-row { grid-template-columns: 1fr 44px; }
+  .crit-row .score-bar { display: none; }
+  .key-row { grid-template-columns: 1fr; }
+  .result-body { flex-direction: column; }
+}

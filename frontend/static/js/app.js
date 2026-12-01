@@ -85,7 +85,8 @@
     const titles = {
       dashboard: "Dashboard", projects: "Projects", media: "Media Library",
       search: "Search Footage", planner: "AI Planner", timeline: "Timeline",
-      export: "Export", settings: "Settings",
+      export: "Export & Render", settings: "Settings", story: "Story & Virality",
+      thumbnails: "Thumbnails",
     };
     viewTitle.textContent = titles[v] || v;
     render();
@@ -132,6 +133,8 @@
         case "timeline": await renderTimeline(); break;
         case "export": await renderExport(); break;
         case "settings": await renderSettings(); break;
+        case "story": renderStory(); break;
+        case "thumbnails": renderThumbnails(); break;
       }
     } catch (e) {
       view.append(h("div", { class: "card" },
@@ -382,13 +385,26 @@
                 ))),
           ));
         }
+        try {
+          const visual = await API.getVisual(pid, v.id);
+          if (visual.length) {
+            view.append(h("div", { class: "card" },
+              h("div", { class: "card-title" }, `What VisionAI sees (${visual.length} shots)`),
+              h("div", { class: "kf-grid" }, ...visual.map(seg =>
+                h("div", { class: "kf-card" },
+                  seg.has_keyframe ? h("img", { src: API.keyframeUrl(pid, seg.id), loading: "lazy", alt: "" }) : null,
+                  h("div", {}, `${fmtTime(seg.start_time)}–${fmtTime(seg.end_time)} · ${seg.description || "(no description)"}`),
+                ))),
+            ));
+          }
+        } catch (e) { /* ignore */ }
         if (detail.transcript && detail.transcript.length) {
           view.append(h("div", { class: "card" },
             h("div", { class: "card-title" }, `Transcript (${detail.transcript.length} segments)`),
             ...detail.transcript.map(seg =>
               h("div", { class: "result-snippet" },
                 h("span", { class: "result-time" }, `${fmtTime(seg.start_time)} → ${fmtTime(seg.end_time)}`),
-                h("div", { class: "mt-8" }, escapeHtml(seg.text)),
+                h("div", { class: "mt-8" }, seg.text),
               )),
           ));
         }
@@ -411,7 +427,7 @@
         h("div", { class: "field" },
           h("label", {}, "Natural-language query"),
           h("input", { class: "input", id: "search-q",
-            placeholder: "Find clips where I explain AWS deployment" }),
+            placeholder: "e.g. 'where I explain pricing' or 'sunset over the city'" }),
         ),
         h("div", { class: "grid grid-3" },
           h("div", { class: "field" },
@@ -425,7 +441,7 @@
         ),
         h("button", { class: "btn", onclick: () => doSearch(pid, resultsDiv) }, "Search"),
         h("div", { class: "muted mt-8" },
-          "Search combines transcript keywords, semantic similarity and metadata. Results never invent clips."),
+          "Finds what is said (speech) and what is on screen (B-roll), by meaning, not just exact words. Results are always real clips from your footage."),
       ),
       resultsDiv,
     );
@@ -457,7 +473,7 @@
         return;
       }
       container.append(h("div", { class: "muted mb-16" },
-        `${res.count} result(s) for “${escapeHtml(res.query)}”`));
+        `${res.count} result(s) for “${res.query}”`));
       for (const r of res.results) {
         container.append(
           h("div", { class: "search-result" },
@@ -473,10 +489,18 @@
                   h("div", { class: "score-fill", style: `width:${Math.round(r.score * 100)}%` })),
               ),
             ),
-            r.transcript_snippet
-              ? h("div", { class: "result-snippet" }, escapeHtml(r.transcript_snippet))
-              : null,
-            r.reason ? h("div", { class: "result-reason" }, `Why: ${escapeHtml(r.reason)}`) : null,
+            h("div", { class: "result-body" },
+              r.has_keyframe
+                ? h("img", { class: "kf-thumb", src: API.keyframeUrl(pid, r.segment_id), loading: "lazy", alt: "" })
+                : null,
+              h("div", {},
+                badge(r.source === "visual" ? "on screen" : "spoken", r.source === "visual" ? "amber" : "blue"),
+                r.transcript_snippet
+                  ? h("div", { class: "result-snippet" }, r.transcript_snippet)
+                  : null,
+                r.reason ? h("div", { class: "result-reason" }, `Why: ${r.reason}`) : null,
+              ),
+            ),
           ),
         );
       }
@@ -500,9 +524,9 @@
             placeholder: "A 60-second tutorial about deploying an app to AWS cloud" }),
         ),
         h("div", { class: "field" },
-          h("label", {}, "Script (optional)"),
+          h("label", {}, "Your story / script (optional — the edit follows it beat by beat)"),
           h("textarea", { class: "textarea", id: "pl-script",
-            placeholder: "Paste your script here…" }),
+            placeholder: "A rocket blasts off. An astronaut floats in space. Back home, the cat waits…" }),
         ),
         h("div", { class: "grid grid-3" },
           h("div", { class: "field" },
@@ -510,16 +534,22 @@
             platformSelect("pl-platform")),
           h("div", { class: "field" },
             h("label", {}, "Target length"),
-            lengthSelect("pl-length")),
+            h("input", { class: "input", id: "pl-length", placeholder: "e.g. 30s, 1:30, 8 minutes (blank = platform default)" })),
           h("div", { class: "field" },
             h("label", {}, "Audience"),
             h("input", { class: "input", id: "pl-audience", placeholder: "developers" })),
         ),
         h("button", { class: "btn", onclick: () => doPlan(pid) }, "Generate plan"),
         h("div", { class: "muted mt-8" },
-          "The planner searches your indexed footage and builds a grounded plan. It never invents clips that don’t exist."),
+          "The planner searches your footage (speech and visuals) and builds the edit from real clips. Parts with no matching footage are listed, never invented."),
       ),
     );
+    if (state._storyDraft) {
+      const d = state._storyDraft; state._storyDraft = null;
+      document.getElementById("pl-brief").value = d.brief || "";
+      document.getElementById("pl-script").value = d.story || "";
+      document.getElementById("pl-platform").value = d.platform || "youtube";
+    }
 
     // List existing plans.
     try {
@@ -541,10 +571,14 @@
     } catch (e) { /* ignore */ }
   }
 
-  const platformSelect = (id) => {
+  const PLATFORMS = [
+    ["youtube", "YouTube (long video)"], ["youtube_shorts", "YouTube Shorts"],
+    ["instagram_reels", "Instagram Reels"], ["tiktok", "TikTok"],
+  ];
+  const platformSelect = (id, value) => {
     const sel = h("select", { class: "select", id });
-    ["youtube", "tiktok", "instagram", "shorts", "podcast"].forEach(p =>
-      sel.append(h("option", { value: p }, p)));
+    PLATFORMS.forEach(([v, label]) => sel.append(h("option", { value: v }, label)));
+    if (value) sel.value = value;
     return sel;
   };
   const lengthSelect = (id) => {
@@ -595,8 +629,10 @@
           metaRow("Sections", String(plan.sections?.length || 0)),
         ),
         plan.unresolved && plan.unresolved.length
-          ? h("div", { class: "badge badge-amber", style: "margin-bottom:10px" },
-              `${plan.unresolved.length} unresolved requirement(s)`)
+          ? h("div", {},
+              h("div", { class: "badge badge-amber", style: "margin-bottom:6px" },
+                `${plan.unresolved.length} note(s) about missing footage`),
+              ...plan.unresolved.slice(0, 8).map(u => h("div", { class: "help" }, "• " + u)))
           : null,
       ),
     );
@@ -613,7 +649,9 @@
             s.clips && s.clips.length
               ? h("div", { class: "plan-clips" }, ...s.clips.map(c =>
                   h("div", { class: "plan-clip" },
-                    `${c.filename || "clip"} · ${fmtTime(c.source_start)}→${fmtTime(c.source_end)}`)))
+                    (c.purpose || "").toLowerCase().startsWith("b-roll") ? "B-roll over: " : "",
+                    `${c.filename || "clip"} · ${fmtTime(c.source_start)}→${fmtTime(c.source_end)}`,
+                    c.reason && c.reason.startsWith("Filler") ? " · filler" : "")))
               : h("div", { class: "plan-clip muted" }, "no clip (unresolved)"),
           ),
         );
@@ -624,7 +662,7 @@
     if (plan.recommendations && plan.recommendations.length) {
       const recs = h("div", { class: "card" }, h("div", { class: "card-title" }, "Recommendations"));
       for (const r of plan.recommendations) {
-        recs.append(h("div", { class: "result-snippet" }, escapeHtml(r)));
+        recs.append(h("div", { class: "result-snippet" }, r));
       }
       view.append(recs);
     }
@@ -635,11 +673,11 @@
       view.append(h("div", { class: "card" },
         h("div", { class: "card-title" }, "Color & audio direction"),
         colorRec && colorRec.recommendation
-          ? h("div", { class: "mb-8" }, h("strong", {}, "Color: "), escapeHtml(colorRec.recommendation))
+          ? h("div", { class: "mb-8" }, h("strong", {}, "Color: "), colorRec.recommendation)
           : null,
         musicRec
           ? h("div", {}, h("strong", {}, "Music: "),
-              escapeHtml(`${musicRec.music_style || ""} · ${musicRec.energy || ""} · ${musicRec.ducking || ""}`))
+              `${musicRec.music_style || ""} · ${musicRec.energy || ""} · ${musicRec.ducking || ""}`)
           : null,
       ));
     }
@@ -705,16 +743,20 @@
     view.append(
       h("div", { class: "btn-row mb-16" },
         h("button", { class: "btn btn-sm btn-ghost", onclick: () => renderTimeline() }, "← Back"),
+        h("button", { class: "btn btn-sm btn-secondary", onclick: () => showEditReport(pid, tid || tl.id) },
+          "Check virality of this edit"),
         h("button", { class: "btn btn-sm", onclick: () => {
           state._lastTimeline = tl; navigate("export");
-        } }, "Export →"),
+        } }, "Export & render →"),
       ),
+      h("div", { id: "edit-report" }),
       h("div", { class: "card" },
         h("div", { class: "flex justify-between items-center" },
           h("div", { class: "card-title", style: "margin:0" }, tl.name),
           badge(`${clips.length} clips`, "blue"),
         ),
-        h("div", { class: "muted mt-8" }, `Duration: ${fmtDur(duration)} · ${tl.fps || 30} fps`),
+        h("div", { class: "muted mt-8" },
+          `Duration: ${fmtDur(duration)} · ${tl.fps || 30} fps · ${platformLabel(tlJson.platform)}`),
       ),
     );
 
@@ -754,59 +796,300 @@
     }
   }
 
-  // ---- EXPORT ----
+  // ---- EXPORT & RENDER ----
+  const platformLabel = (id) => (PLATFORMS.find(p => p[0] === id) || [id, id || "YouTube"])[1];
+
   async function renderExport() {
     if (!requireProject()) return;
     const pid = state.project.id;
     let timelines = [];
     try { timelines = await API.listTimelines(pid); } catch (e) {}
 
-    view.append(
-      h("div", { class: "card" },
-        h("div", { class: "card-title" }, "Export to DaVinci Resolve"),
-        h("div", { class: "muted mb-16" },
-          "Exports a DaVinci-compatible XML timeline and optional SRT subtitles. Open the XML in Resolve to finish color, audio and effects."),
-      ),
-    );
+    view.append(h("div", { class: "card" },
+      h("div", { class: "card-title" }, "Get your edit out"),
+      h("div", { class: "help" },
+        "Render MP4 = a finished video for TikTok / Reels / Shorts / YouTube (also the easiest way into CapCut). ",
+        "DaVinci XML = open and fine-tune the edit in DaVinci Resolve (File → Import → Timeline). ",
+        "CapCut pack = trimmed clips in order + subtitles, to rebuild and style the edit in CapCut."),
+    ));
 
     if (!timelines.length) {
-      view.append(h("div", { class: "card" }, empty("🗂", "No timelines to export. Build one first.")));
+      view.append(h("div", { class: "card" }, empty("🗂", "No timelines yet. Make a plan, then build a timeline.")));
       return;
     }
-
+    for (const t of timelines) {
+      let tj = t.timeline || {};
+      if (!t.timeline && t.timeline_json) { try { tj = JSON.parse(t.timeline_json); } catch (e) {} }
+      const tlPlatform = tj.platform || "youtube";
+      const selId = `rp-${t.id}`, subId = `rs-${t.id}`;
+      view.append(h("div", { class: "card" },
+        h("div", { class: "flex justify-between items-center mb-16" },
+          h("div", {},
+            h("div", { class: "primary", style: "font-weight:600" }, t.name),
+            h("div", { class: "secondary help" }, `${fmtDur(t.duration)} · made for ${platformLabel(tlPlatform)}`)),
+          t.exported ? badge("exported", "green") : badge("not exported", "gray"),
+        ),
+        h("div", { class: "grid grid-3" },
+          h("div", { class: "field" }, h("label", {}, "Render for"), platformSelect(selId, tlPlatform)),
+          h("div", { class: "field" }, h("label", {}, "Subtitles"),
+            h("label", { class: "checkbox" },
+              h("input", { type: "checkbox", id: subId, checked: true }), "Burn subtitles into the video")),
+        ),
+        h("div", { class: "btn-row" },
+          h("button", { class: "btn btn-sm", onclick: async () => {
+            try {
+              await API.renderTimeline(pid, t.id, document.getElementById(selId).value,
+                document.getElementById(subId).checked);
+              toast("Rendering started — it appears below when done", "success");
+              watchJobs(pid);
+            } catch (e) { toast(e.message, "error"); }
+          } }, "Render MP4"),
+          h("button", { class: "btn btn-sm btn-secondary", onclick: async () => {
+            try { const r = await API.exportTimeline(pid, t.id);
+              toast("DaVinci XML saved" + (r.srt ? " (+ subtitles)" : ""), "success"); loadExports(pid);
+            } catch (e) { toast(e.message, "error"); }
+          } }, "DaVinci XML"),
+          h("button", { class: "btn btn-sm btn-secondary", onclick: async () => {
+            try { await API.capcutPack(pid, t.id); toast("Making CapCut pack…", "success"); watchJobs(pid); }
+            catch (e) { toast(e.message, "error"); }
+          } }, "CapCut pack"),
+          h("button", { class: "btn btn-sm btn-ghost", onclick: async () => {
+            try { const r = await API.exportSrt(pid, t.id);
+              toast(r.srt ? "Subtitles saved" : "No subtitles in this edit", r.srt ? "success" : ""); loadExports(pid);
+            } catch (e) { toast(e.message, "error"); }
+          } }, "Subtitles (.srt)"),
+        ),
+      ));
+    }
     view.append(h("div", { class: "card" },
-      h("div", { class: "card-title" }, "Timelines"),
-      h("div", { class: "list" }, ...timelines.map(t =>
+      h("div", { class: "card-title" }, "Your files"),
+      h("div", { id: "job-status", class: "help mb-8" }),
+      h("div", { id: "exports-list" }, h("div", { class: "muted" }, "Loading…"))));
+    loadExports(pid);
+    watchJobs(pid);
+  }
+
+  async function loadExports(pid) {
+    const el = document.getElementById("exports-list");
+    if (!el) return;
+    try {
+      const files = await API.listExports(pid);
+      el.innerHTML = "";
+      if (!files.length) { el.append(h("div", { class: "muted" }, "Nothing exported yet.")); return; }
+      el.append(h("div", { class: "list" }, ...files.slice(0, 60).map(f =>
         h("div", { class: "list-row" },
           h("div", {},
-            h("div", { class: "primary" }, t.name),
-            h("div", { class: "secondary" },
-              `${fmtDur(t.duration)} · ${t.exported ? badge("exported", "green") : badge("not exported", "gray")}`)),
-          h("div", { class: "btn-row" },
-            h("button", { class: "btn btn-sm", onclick: () => doExport(pid, t.id) }, "Export XML"),
-            h("button", { class: "btn btn-sm btn-secondary", onclick: () => doExportSrt(pid, t.id) }, "Export SRT"),
-          ),
+            h("div", { class: "primary" }, f.name),
+            h("div", { class: "secondary", title: f.full_path },
+              `${f.folder} · ${fmtSize(f.size)} · ${new Date(f.modified * 1000).toLocaleString()}`)),
+          h("a", { class: "btn btn-sm btn-secondary", href: API.downloadUrl(pid, f.path),
+            attrs: { download: f.name } }, "Download"),
         ))),
-    ));
+        h("div", { class: "help mt-8" }, "Files are also saved on this computer in the project's exports folder."));
+    } catch (e) { el.textContent = e.message; }
   }
 
-  async function doExport(pid, tid) {
-    try {
-      const r = await API.exportTimeline(pid, tid);
-      toast(`XML exported: ${r.xml}`, "success");
-    } catch (e) { toast(e.message, "error"); }
+  function watchJobs(pid) {
+    const tick = async () => {
+      const el = document.getElementById("job-status");
+      if (!el) return stopPolling();
+      try {
+        const jobs = await API.listJobs(pid);
+        const active = jobs.filter(j => ["render", "capcut"].includes(j.job_type) &&
+          ["pending", "running"].includes(j.status));
+        const failed = jobs.filter(j => ["render", "capcut"].includes(j.job_type) && j.status === "failed").slice(0, 1);
+        el.textContent = active.length
+          ? `Working on ${active.length} export(s)… (rendering can take a few minutes)`
+          : failed.length ? `Last export failed: ${failed[0].error || "unknown error"}` : "";
+        if (!active.length) { stopPolling(); loadExports(pid); }
+      } catch (e) { stopPolling(); }
+    };
+    startPolling(tick);
+    tick();
   }
-  async function doExportSrt(pid, tid) {
+
+  // ---- VIRALITY REPORTS ----
+  function reportCard(r, title) {
+    const color = r.score >= 80 ? "var(--green)" : r.score >= 60 ? "var(--accent)" : r.score >= 45 ? "var(--amber)" : "var(--red)";
+    const card = h("div", { class: "card" },
+      h("div", { class: "card-title" }, title),
+      h("div", { class: "score-ring mb-16" },
+        h("div", { class: "score-big", style: `color:${color}` }, String(r.score)),
+        h("div", {},
+          h("div", { style: "font-weight:600" }, r.verdict),
+          h("div", { class: "help" },
+            `Rule checks: ${r.rule_score}` + (r.ai_score != null ? ` · AI review: ${r.ai_score} (${r.ai.engine || "AI"})` : "") +
+            ` · ${platformLabel(r.platform)}`))),
+      ...r.criteria.map(c => h("div", { class: "crit-row" },
+        h("div", {}, h("div", { style: "font-weight:600" }, c.label), h("div", { class: "help" }, c.finding)),
+        h("div", { class: "score-bar", style: "width:100%" },
+          h("div", { class: "score-fill", style: `width:${c.score * 10}%;background:${c.score >= 7 ? "var(--green)" : c.score >= 5 ? "var(--amber)" : "var(--red)"}` })),
+        h("div", { style: "text-align:right;font-weight:600" }, c.score.toFixed(1)),
+        c.tip ? h("div", { class: "crit-tip" }, "→ " + c.tip) : null,
+      )),
+    );
+    const ai = r.ai || {};
+    const list = (label, items) => items && items.length
+      ? h("div", { class: "mt-8" }, h("div", { class: "stat-label mb-8" }, label),
+          ...items.map(x => h("span", { class: "chip" }, String(x))))
+      : null;
+    card.append(
+      list("Stronger opening lines", ai.better_hooks),
+      list("Title / caption ideas", ai.titles),
+      list("Hashtags", ai.hashtags),
+      list("Thumbnail text", ai.thumbnail_text),
+      list("B-roll shots to add", ai.shot_ideas),
+      list("Strengths", ai.strengths),
+      list("Weak spots", ai.weaknesses),
+      ...(r.notes || []).map(n => h("div", { class: "help mt-8" }, n)),
+    );
+    return card;
+  }
+
+  async function showEditReport(pid, tid) {
+    const el = document.getElementById("edit-report");
+    el.innerHTML = "";
+    el.append(h("div", { class: "muted mb-16" }, "Checking…"));
     try {
-      const r = await API.exportSrt(pid, tid);
-      toast(r.srt ? `SRT exported: ${r.srt}` : "No subtitles to export", r.srt ? "success" : "");
-    } catch (e) { toast(e.message, "error"); }
+      const r = await API.analyzeEdit(pid, tid);
+      el.innerHTML = "";
+      el.append(reportCard(r, "Edit check"));
+    } catch (e) { el.innerHTML = ""; toast(e.message, "error"); }
+  }
+
+  // ---- STORY & VIRALITY ----
+  function renderStory() {
+    if (!requireProject()) return;
+    const pid = state.project.id;
+    const out = h("div", { id: "story-report" });
+    view.append(
+      h("div", { class: "card" },
+        h("div", { class: "card-title" }, "Test your idea before you film or edit"),
+        h("div", { class: "field" }, h("label", {}, "Brief (what is the video about?)"),
+          h("input", { class: "input", id: "st-brief", placeholder: "Why home coffee tastes bitter" })),
+        h("div", { class: "field" }, h("label", {}, "Your story / script"),
+          h("textarea", { class: "textarea", id: "st-story", style: "min-height:160px",
+            placeholder: "Nobody tells you why your coffee tastes bitter. I wasted 3 years learning this…" })),
+        h("div", { class: "grid grid-3" },
+          h("div", { class: "field" }, h("label", {}, "Platform"), platformSelect("st-platform", "tiktok"))),
+        h("div", { class: "btn-row" },
+          h("button", { class: "btn", onclick: async () => {
+            const body = { brief: document.getElementById("st-brief").value.trim(),
+              story: document.getElementById("st-story").value.trim(),
+              platform: document.getElementById("st-platform").value };
+            if (!body.brief && !body.story) return toast("Write your story first", "error");
+            out.innerHTML = ""; out.append(h("div", { class: "muted" }, "Analyzing…"));
+            try { const r = await API.analyzeStory(pid, body); out.innerHTML = ""; out.append(reportCard(r, "Virality estimate")); }
+            catch (e) { out.innerHTML = ""; toast(e.message, "error"); }
+          } }, "Score my story"),
+          h("button", { class: "btn btn-secondary", onclick: () => {
+            state._storyDraft = { brief: document.getElementById("st-brief").value.trim(),
+              story: document.getElementById("st-story").value.trim(),
+              platform: document.getElementById("st-platform").value };
+            navigate("planner");
+          } }, "Plan an edit from this story →"),
+        ),
+        h("div", { class: "help mt-8" },
+          "Scores hook, curiosity, emotion, clarity, details, payoff and length for the platform. ",
+          "With a free Gemini or Groq key (Settings), an AI review adds better hooks, titles and hashtags. ",
+          "It is an estimate, not a guarantee."),
+      ),
+      out,
+    );
+  }
+
+  // ---- THUMBNAILS ----
+  function renderThumbnails() {
+    if (!requireProject()) return;
+    const pid = state.project.id;
+    const out = h("div", { id: "thumb-out" });
+    view.append(
+      h("div", { class: "card" },
+        h("div", { class: "card-title" }, "Make thumbnails from your footage"),
+        h("div", { class: "field" }, h("label", {}, "Video title"),
+          h("input", { class: "input", id: "th-title", placeholder: "I tried space coffee for 30 days" })),
+        h("div", { class: "grid grid-3" },
+          h("div", { class: "field" }, h("label", {}, "Thumbnail text (optional, 2-4 words)"),
+            h("input", { class: "input", id: "th-text", placeholder: "auto from title" })),
+          h("div", { class: "field" }, h("label", {}, "Platform"), platformSelect("th-platform", "youtube")),
+          h("div", { class: "field" }, h("label", {}, "How many"),
+            h("input", { class: "input", id: "th-count", type: "number", value: "3", min: "1", max: "6" })),
+        ),
+        h("div", { class: "field" }, h("label", {}, "Inspiration thumbnail (optional — its layout and colours are copied)"),
+          h("input", { class: "input", id: "th-inspo", type: "file", accept: "image/*" })),
+        h("button", { class: "btn", onclick: async () => {
+          const fd = new FormData();
+          fd.append("title", document.getElementById("th-title").value.trim());
+          fd.append("text", document.getElementById("th-text").value.trim());
+          fd.append("platform", document.getElementById("th-platform").value);
+          fd.append("count", document.getElementById("th-count").value || "3");
+          const f = document.getElementById("th-inspo").files[0];
+          if (f) fd.append("inspo", f);
+          out.innerHTML = ""; out.append(h("div", { class: "muted" }, "Picking your best frames…"));
+          try {
+            const r = await API.makeThumbnails(pid, fd);
+            out.innerHTML = "";
+            const vertical = r.size && r.size[1] > r.size[0];
+            out.append(h("div", { class: "card" },
+              h("div", { class: "card-title" }, `Thumbnails — “${r.text}”`),
+              h("div", { class: "help mb-16" }, `Frames chosen for: ${r.why}. Style: ${r.style.source}` +
+                (r.style.why_it_works ? ` — ${r.style.why_it_works}` : "")),
+              h("div", { class: "thumb-grid" + (vertical ? " vertical" : "") }, ...r.thumbnails.map(t =>
+                h("div", {},
+                  h("img", { src: API.downloadUrl(pid, t.export_path) + `&t=${Date.now()}`, alt: t.name }),
+                  h("div", { class: "help mt-8" }, `${t.source} at ${fmtTime(t.time)} · `,
+                    h("a", { href: API.downloadUrl(pid, t.export_path), attrs: { download: t.name } }, "download")))))));
+          } catch (e) { out.innerHTML = ""; toast(e.message, "error"); }
+        } }, "Make thumbnails"),
+        h("div", { class: "help mt-8" }, "Uses only real frames from your videos: sharp, well-lit, faces first. ",
+          "With a Gemini key, AI picks the most clickable frames and reads your inspiration's style."),
+      ),
+      out,
+    );
   }
 
   // ---- SETTINGS ----
   async function renderSettings() {
     let appCfg = {};
     try { appCfg = await API.appSettings(); } catch (e) {}
+    let keys = {}, providers = {};
+    try { keys = await API.keyStatus(); } catch (e) {}
+    try { providers = await API.providers(); } catch (e) {}
+
+    const keyRow = (name, label, link, help) => {
+      const input = h("input", { class: "input", type: "password", id: `key-${name}`,
+        placeholder: keys[name] && keys[name].set ? "saved ✓ (paste a new key to replace)" : "paste your key here" });
+      return h("div", {},
+        h("div", { class: "key-row" },
+          h("div", { style: "font-weight:600" }, label),
+          input,
+          h("button", { class: "btn btn-sm", onclick: async () => {
+            try { await API.setKey(name, input.value.trim()); input.value = "";
+              toast(`${label} key saved on this computer`, "success"); render();
+            } catch (e) { toast(e.message, "error"); }
+          } }, "Save"),
+          h("button", { class: "btn btn-sm btn-secondary", onclick: async () => {
+            const r = await API.testKey(name); toast(r.message, r.ok ? "success" : "error");
+          } }, "Test"),
+        ),
+        h("div", { class: "help mb-16" }, help, " Get a free key: ",
+          h("a", { href: link, target: "_blank", rel: "noopener" }, link.replace("https://", ""))),
+      );
+    };
+    view.append(h("div", { class: "card" },
+      h("div", { class: "card-title" }, "Free AI services (optional)"),
+      h("div", { class: "help mb-16" },
+        "Without keys everything still works offline on this computer. Keys make it smarter and faster. ",
+        "Keys are stored only on this computer (data/secrets.json) and never shown again."),
+      keyRow("gemini", "Google Gemini", "https://aistudio.google.com/apikey",
+        "Describes your B-roll, reviews stories, writes titles, reads inspiration thumbnails. Frames you analyze are sent to Google."),
+      keyRow("groq", "Groq", "https://console.groq.com/keys",
+        "Fast, accurate speech-to-text (Whisper large-v3) and a backup AI assistant. Audio is sent to Groq."),
+      h("div", { class: "card-title mt-8" }, "What each feature uses right now"),
+      ...Object.entries(providers).map(([k, v]) => h("div", { class: "stage-row" },
+        h("span", { class: "stage-name" }, k.replace("_", " ")),
+        h("span", {}, v.available ? badge(v.engine, "green") : badge(`${v.engine} (off)`, "gray")))),
+    ));
 
     view.append(
       h("div", { class: "card" },

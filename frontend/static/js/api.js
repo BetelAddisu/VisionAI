@@ -70,6 +70,32 @@ const API = (() => {
 
     // Settings
     appSettings: () => req("/settings/app"),
+    keyStatus: () => req("/settings/keys"),
+    setKey: (name, value) => req("/settings/keys", { method: "PUT", body: { name, value } }),
+    testKey: (name) => req(`/settings/keys/${name}/test`, { method: "POST" }),
+    providers: () => req("/settings/providers"),
+    platforms: () => req("/platforms"),
+
+    // Visual understanding
+    getVisual: (pid, vid) => req(`/projects/${pid}/videos/${vid}/visual`),
+    keyframeUrl: (pid, sid) => `/api/projects/${pid}/visual/${sid}/keyframe`,
+
+    // Render / CapCut / exports
+    renderTimeline: (pid, tid, platform, burn_subtitles) =>
+      req(`/projects/${pid}/timelines/${tid}/render`, { method: "POST", body: { platform, burn_subtitles } }),
+    capcutPack: (pid, tid) => req(`/projects/${pid}/timelines/${tid}/capcut`, { method: "POST" }),
+    listExports: (pid) => req(`/projects/${pid}/exports`),
+    downloadUrl: (pid, path) => `/api/projects/${pid}/exports/download?path=${encodeURIComponent(path)}`,
+
+    // Creative
+    analyzeStory: (pid, body) => req(`/projects/${pid}/story/analyze`, { method: "POST", body }),
+    analyzeEdit: (pid, tid) => req(`/projects/${pid}/timelines/${tid}/analyze`, { method: "POST" }),
+    makeThumbnails: async (pid, formData) => {
+      const res = await fetch(`/api/projects/${pid}/thumbnails`, { method: "POST", body: formData });
+      const data = await res.json().catch(() => ({}));
+      if (!res.ok) throw new Error(data.detail || `HTTP ${res.status}`);
+      return data;
+    },
     projectSettings: (pid) => req(`/projects/${pid}/settings`),
     setSetting: (pid, key, value) =>
       req(`/projects/${pid}/settings`, { method: "PUT", body: { key, value } }),
