@@ -32,22 +32,33 @@ from backend.pipeline.stages.frames import sample_frames
 from backend.pipeline.stages.quality import analyze_quality
 from backend.pipeline.stages.scenes import detect_scenes
 from backend.pipeline.stages.transcription import transcribe_audio
+from backend.pipeline.stages.visual import run_visual_stage
+
+
+def get_visual_search_model(settings: Settings):
+    """Shared offline CLIP model, or None when visual search is disabled."""
+    if (settings.models.visual_search.provider or "none").lower() != "clip":
+        return None
+    from backend.ai.clip_model import get_clip_model
+    return get_clip_model(Path(settings.models_path))
 
 log = get_logger("pipeline")
 
-STAGES = ["scenes", "audio", "transcription", "frames", "quality", "embeddings"]
+STAGES = ["scenes", "audio", "transcription", "frames", "quality", "visual", "embeddings"]
 
 
 class AnalysisPipeline:
     def __init__(self, ctx: ProjectContext, settings: Settings | None = None,
                  speech: SpeechProvider | None = None,
                  vision: VisionProvider | None = None,
-                 embeddings: EmbeddingProvider | None = None) -> None:
+                 embeddings: EmbeddingProvider | None = None,
+                 clip=None) -> None:
         self.ctx = ctx
         self.settings = settings or get_settings()
         self.speech = speech or get_speech_provider(self.settings)
         self.vision = vision or get_vision_provider(self.settings)
         self.embeddings = embeddings or get_embedding_provider(self.settings)
+        self.clip = clip if clip is not None else get_visual_search_model(self.settings)
 
     def analyze(self, video_id: str, *, force: bool = False) -> dict:
         """Run all pending stages for a video. Returns a status summary."""
@@ -60,6 +71,16 @@ class AnalysisPipeline:
         if force:
             for stage in STAGES:
                 self.ctx.repo.set_stage_status(video_id, stage, "pending")
+
+        # Re-embed transcripts when the text embedding model changed (e.g. the
+        # offline MiniLM model replaced word hashing), so search stays consistent.
+        if self.ctx.repo.get_stage_status(video_id, "embeddings") == "completed" \
+                and self.embeddings.available:
+            row = self.ctx.repo.query_one(
+                "SELECT model_version FROM embeddings WHERE video_id = ? AND "
+                "source_type = 'transcript' LIMIT 1;", (video_id,))
+            if row and row["model_version"] != self.embeddings.model_version:
+                self.ctx.repo.set_stage_status(video_id, "embeddings", "pending")
 
         summary = {"video_id": video_id, "stages": {}}
         for stage in STAGES:
@@ -174,6 +195,13 @@ class AnalysisPipeline:
         for frame in self.ctx.repo.list_frames(video["id"]):
             metrics = analyze_quality(frame["image_path"])
             self.ctx.repo.add_quality(frame_id=frame["id"], **metrics)
+
+    def _stage_visual(self, video: dict) -> None:
+        result = run_visual_stage(
+            self.ctx, video, vision=self.vision, clip=self.clip,
+            cache_dir=Path(self.ctx.cache_path),
+            max_window=self.settings.pipeline.visual_window)
+        log.info("visual stage done", extra={"video_id": video["id"], **result})
 
     def _stage_embeddings(self, video: dict) -> None:
         segments_rows = self.ctx.repo.list_transcript(video["id"])

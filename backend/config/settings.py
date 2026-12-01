@@ -55,6 +55,8 @@ class PipelineCfg(BaseModel):
     scene_threshold: float = 0.4
     max_retries: int = 3
     thumbnail_width: int = 320
+    # Longest window (seconds) described by one keyframe in the visual stage.
+    visual_window: float = 8.0
 
 
 class ProxyCfg(BaseModel):
@@ -81,6 +83,8 @@ class ModelsCfg(BaseModel):
     vision: ModelCfg = Field(default_factory=ModelCfg)
     embeddings: ModelCfg = Field(default_factory=ModelCfg)
     llm: ModelCfg = Field(default_factory=ModelCfg)
+    # Offline text->image search (CLIP). provider: clip | none
+    visual_search: ModelCfg = Field(default_factory=ModelCfg)
 
 
 class SearchCfg(BaseModel):

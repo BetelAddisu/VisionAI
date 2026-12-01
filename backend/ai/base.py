@@ -37,6 +37,17 @@ class VisionDescription:
     shot_type: str = ""
     lighting: str = ""
     composition: str = ""
+    setting: str = ""
+    mood: str = ""
+    people: int = 0
+    broll_score: float = 0.5
+    source: str = ""
+
+    def search_text(self) -> str:
+        """Text indexed for keyword search."""
+        return " ".join(x for x in [self.description, " ".join(self.objects),
+                                    self.setting, self.shot_type, self.lighting,
+                                    self.mood] if x)
 
 
 @dataclass

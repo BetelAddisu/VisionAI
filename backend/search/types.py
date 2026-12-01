@@ -25,6 +25,11 @@ class SearchResult:
     transcript_snippet: str = ""
     thumbnail_path: str | None = None
     matched_terms: list[str] = field(default_factory=list)
+    source: str = "transcript"          # transcript | visual
+    description: str = ""               # visual description (visual results)
+    segment_id: str = ""                # transcript or visual segment id
+    keyframe_path: str | None = None
+    broll_score: float = 0.0
 
     def to_dict(self) -> dict:
         return {
@@ -38,4 +43,9 @@ class SearchResult:
             "transcript_snippet": self.transcript_snippet,
             "thumbnail_path": self.thumbnail_path,
             "matched_terms": self.matched_terms,
+            "source": self.source,
+            "description": self.description,
+            "segment_id": self.segment_id,
+            "has_keyframe": bool(self.keyframe_path),
+            "broll_score": round(self.broll_score, 3),
         }

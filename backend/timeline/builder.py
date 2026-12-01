@@ -44,6 +44,8 @@ class TimelineBuilder:
         )
         cursor = 0.0
         for section in plan.sections:
+            section_start = cursor
+            overlays = []
             for clip in section.clips:
                 video = self.ctx.repo.get_video(clip.video_id)
                 if not video:
@@ -52,39 +54,46 @@ class TimelineBuilder:
                     continue
                 # Clamp source range to video duration.
                 src_end = min(clip.source_end, video["duration"] or clip.source_end)
-                src_start = min(clip.source_start, src_end - 0.1)
+                src_start = max(0.0, min(clip.source_start, src_end - 0.1))
                 duration = max(0.5, src_end - src_start)
-                track = "V2" if clip.purpose.lower().startswith(("b-roll", "broll")) else "V1"
-                timeline.clips.append(TimelineClip(
-                    id=uuid.uuid4().hex,
-                    video_id=clip.video_id,
-                    filename=video["filename"],
-                    source_path=video["path"],
-                    track=track,
-                    source_start=src_start,
-                    source_end=src_end,
-                    timeline_start=cursor,
-                    timeline_end=cursor + duration,
-                    clip_type="broll" if track == "V2" else "video",
-                    transition="hard_cut",
-                    label=section.type,
-                ))
+                if clip.purpose.lower().startswith(("b-roll", "broll")):
+                    overlays.append((clip, video, src_start, duration))
+                    continue
+                timeline.clips.append(self._clip(clip, video, "V1", src_start, duration,
+                                                 cursor, section.type))
                 cursor += duration
+            # B-roll cutaways sit on V2 over this section's main clips, spread
+            # evenly and never running past the end of the section.
+            span = cursor - section_start
+            if overlays and span > 0:
+                slot = span / len(overlays)
+                for i, (clip, video, src_start, duration) in enumerate(overlays):
+                    start = section_start + i * slot + min(0.5, slot * 0.2)
+                    duration = min(duration, section_start + span - start, slot)
+                    if duration >= 0.8:
+                        timeline.clips.append(self._clip(clip, video, "V2", src_start,
+                                                         duration, start, section.type))
 
         # Build subtitles from the selected clips' transcripts.
         segs: list[dict] = []
         for clip in timeline.clips:
+            if clip.track != "V1":
+                continue  # B-roll audio is not used, so no subtitles from it
             rows = self.ctx.repo.query_all(
                 """SELECT start_time, end_time, text FROM transcript_segments
-                   WHERE video_id = ? AND start_time >= ? AND end_time <= ?
+                   WHERE video_id = ? AND start_time < ? AND end_time > ?
                    ORDER BY start_time;""",
-                (clip.video_id, clip.source_start, clip.source_end))
-            # Offset transcript times to timeline position.
+                (clip.video_id, clip.source_end, clip.source_start))
+            # Offset transcript times to timeline position (clamped to the clip).
             offset = clip.timeline_start - clip.source_start
             for r in rows:
+                s_start = max(r["start_time"], clip.source_start)
+                s_end = min(r["end_time"], clip.source_end)
+                if s_end - s_start < 0.3:
+                    continue
                 segs.append({
-                    "start_time": r["start_time"] + offset,
-                    "end_time": r["end_time"] + offset,
+                    "start_time": s_start + offset,
+                    "end_time": s_end + offset,
                     "text": r["text"],
                 })
         timeline.subtitles = build_subtitles(segs, style="clean")
@@ -97,6 +106,16 @@ class TimelineBuilder:
         # Persist to database.
         self._persist(timeline, plan, session_id)
         return timeline
+
+    def _clip(self, clip, video: dict, track: str, src_start: float, duration: float,
+              start: float, label: str) -> TimelineClip:
+        return TimelineClip(
+            id=uuid.uuid4().hex, video_id=clip.video_id, filename=video["filename"],
+            source_path=video["path"], track=track, source_start=src_start,
+            source_end=src_start + duration, timeline_start=start,
+            timeline_end=start + duration,
+            clip_type="broll" if track == "V2" else "video",
+            transition="hard_cut", label=label)
 
     def _persist(self, timeline: Timeline, plan: EditPlan,
                  session_id: str | None) -> None:

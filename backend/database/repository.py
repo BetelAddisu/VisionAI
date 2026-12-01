@@ -242,6 +242,72 @@ class Repository:
         )
         return [dict(r) for r in rows]
 
+    # ---- Visual segments (footage understanding) -----------------------
+    def add_visual_segment(self, *, video_id: str, scene_number: int, start_time: float,
+                           end_time: float, keyframe_path: str | None,
+                           sharpness: float = 0.0) -> str:
+        sid = _uuid()
+        self.db.execute(
+            """INSERT INTO visual_segments (id, video_id, scene_number, start_time, end_time,
+               keyframe_path, sharpness, created_at) VALUES (?,?,?,?,?,?,?,?);""",
+            (sid, video_id, scene_number, start_time, end_time, keyframe_path,
+             sharpness, _now()))
+        return sid
+
+    def set_visual_description(self, segment_id: str, video_id: str, *, description: str,
+                               tags: list[str], setting: str = "", shot_type: str = "",
+                               lighting: str = "", mood: str = "", people: int = 0,
+                               broll_score: float = 0.5, provider: str = "",
+                               search_text: str = "") -> None:
+        self.db.execute(
+            """UPDATE visual_segments SET description=?, tags=?, setting=?, shot_type=?,
+               lighting=?, mood=?, people=?, broll_score=?, provider=? WHERE id=?;""",
+            (description, ", ".join(tags), setting, shot_type, lighting, mood, people,
+             broll_score, provider, segment_id))
+        self.db.execute("DELETE FROM visual_fts WHERE segment_id = ?;", (segment_id,))
+        text = search_text or " ".join([description, " ".join(tags)])
+        if text.strip():
+            self.db.execute(
+                "INSERT INTO visual_fts (segment_id, video_id, text) VALUES (?,?,?);",
+                (segment_id, video_id, text))
+
+    def clear_visual_segments(self, video_id: str) -> None:
+        self.db.execute("DELETE FROM visual_fts WHERE video_id = ?;", (video_id,))
+        self.db.execute(
+            "DELETE FROM embeddings WHERE video_id = ? AND source_type = 'visual';", (video_id,))
+        self.db.execute("DELETE FROM visual_segments WHERE video_id = ?;", (video_id,))
+
+    def list_visual_segments(self, video_id: str) -> list[dict[str, Any]]:
+        return [dict(r) for r in self.db.query_all(
+            "SELECT * FROM visual_segments WHERE video_id = ? ORDER BY start_time;",
+            (video_id,))]
+
+    def get_visual_segment(self, segment_id: str) -> dict[str, Any] | None:
+        row = self.db.query_one("SELECT * FROM visual_segments WHERE id = ?;", (segment_id,))
+        return dict(row) if row else None
+
+    def search_visual_fts(self, project_id: str, query: str, limit: int = 50) -> list[dict[str, Any]]:
+        rows = self.db.query_all(
+            """SELECT vs.*, f.rank, v.filename, v.path
+               FROM visual_fts f
+               JOIN visual_segments vs ON vs.id = f.segment_id
+               JOIN videos v ON v.id = vs.video_id
+               WHERE v.project_id = ? AND visual_fts MATCH ?
+               ORDER BY f.rank LIMIT ?;""",
+            (project_id, query, limit))
+        return [dict(r) for r in rows]
+
+    def get_vision_cache(self, image_hash: str, provider: str) -> str | None:
+        row = self.db.query_one(
+            "SELECT result_json FROM vision_cache WHERE image_hash = ? AND provider = ?;",
+            (image_hash, provider))
+        return row["result_json"] if row else None
+
+    def set_vision_cache(self, image_hash: str, provider: str, result_json: str) -> None:
+        self.db.execute(
+            """INSERT OR REPLACE INTO vision_cache (image_hash, provider, result_json, created_at)
+               VALUES (?,?,?,?);""", (image_hash, provider, result_json, _now()))
+
     # ---- Frames / objects / quality ------------------------------------
     def add_frame(self, *, video_id: str, timestamp: float, image_path: str) -> str:
         fid = _uuid()

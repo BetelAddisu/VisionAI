@@ -153,33 +153,140 @@ class AIPlanner:
     def _build_sections(self, plan_input: PlanInput, target_seconds: float) -> list[PlanSection]:
         sections: list[PlanSection] = []
         cursor = 0.0
-        topic = plan_input.topic
-        for tmpl in SECTION_TEMPLATES:
-            duration = max(5.0, target_seconds * tmpl["fraction"])
-            query = tmpl["query_hint"].format(topic=topic)
-            # If a script is provided, also search script-derived keywords.
-            clips = self._select_clips(query, plan_input, max_clips=2)
-            instructions = self._section_instructions(tmpl["type"], plan_input)
+        topic = self._search_topic(plan_input)
+        self._used_segments: set[str] = set()
+        pace_min, pace_max = pacing_for(plan_input.platform, plan_input.target_length)
+        min_len = 2.0 if target_seconds < 60 else 5.0
+        story = self._story_beats(plan_input.script, target_seconds, pace_max)
+        if story:
+            # Story mode: one section per beat of the user's story, timed by length.
+            total_words = sum(len(b.split()) for b in story) or 1
+            specs = []
+            for i, beat in enumerate(story):
+                if i == 0:
+                    kind, label = "hook", "Hook"
+                elif i == len(story) - 1:
+                    kind, label = "conclusion", "Ending"
+                else:
+                    kind, label = "development", f"Beat {i}"
+                specs.append((kind, label, len(beat.split()) / total_words, beat))
+        else:
+            specs = [(t["type"], t["label"], t["fraction"], t["query_hint"].format(topic=topic))
+                     for t in SECTION_TEMPLATES]
+        for kind, label, fraction, query in specs:
+            duration = max(min_len, target_seconds * fraction)
+            clips = self._select_clips(query, duration, pace_max, topic)
             sections.append(PlanSection(
-                type=tmpl["type"], label=tmpl["label"],
-                target_start=cursor, target_duration=duration,
-                clips=clips, instructions=instructions))
+                type=kind, label=label, target_start=cursor, target_duration=duration,
+                clips=clips, instructions=self._section_instructions(kind, plan_input)))
+            if story:
+                sections[-1].instructions.insert(0, f"Story beat: {query}")
             cursor += duration
         return sections
 
-    def _select_clips(self, query: str, plan_input: PlanInput,
-                      max_clips: int) -> list[PlanClip]:
-        results = self.search.search(query, limit=max_clips * 2)
+    @staticmethod
+    def _story_beats(script: str, target_seconds: float, pace_max: float) -> list[str]:
+        """Split a story/script into beats: sentences, merged so that no beat
+        is shorter than one shot. Returns [] when there is no script."""
+        sentences = [s.strip() for s in re.split(r"(?<=[.!?])\s+|\n+", script or "") if s.strip()]
+        if not sentences:
+            return []
+        max_beats = max(2, int(target_seconds // 2.5))  # a beat is at least ~2.5 s
+        while len(sentences) > max_beats:
+            # Merge the shortest adjacent pair.
+            i = min(range(len(sentences) - 1),
+                    key=lambda k: len(sentences[k]) + len(sentences[k + 1]))
+            sentences[i:i + 2] = [sentences[i] + " " + sentences[i + 1]]
+        return sentences
+
+    # Words that describe the video request rather than its content.
+    _META_WORDS = {
+        "video", "videos", "promo", "promotional", "clip", "clips", "edit", "make", "create",
+        "second", "seconds", "sec", "minute", "minutes", "min", "short", "long", "youtube",
+        "tiktok", "instagram", "reel", "reels", "shorts", "about", "my", "for", "a", "an",
+        "the", "of", "and", "with", "story", "vlog",
+    }
+
+    def _search_topic(self, plan_input: PlanInput) -> str:
+        words = re.findall(r"[A-Za-z][A-Za-z'-]+", plan_input.topic)
+        kept = [w for w in words if w.lower() not in self._META_WORDS]
+        return " ".join(kept) or plan_input.topic
+
+    def _select_clips(self, query: str, section_seconds: float, pace_max: float,
+                      topic: str = "") -> list[PlanClip]:
+        """Fill a section with real footage, never inventing any.
+
+        Spoken clips (transcript matches) go on the main track; matching
+        on-screen footage is added as B-roll cutaways over them. When nothing
+        is spoken (B-roll-only libraries) the section is built from visual
+        matches, each shot at most ``pace_max`` seconds for pacing.
+        """
+        results = self.search.search(query, limit=25)
+        if not results and topic and topic != query:
+            results = self.search.search(topic, limit=25)
+        fresh = [r for r in results if r.segment_id not in self._used_segments]
+        talk = [r for r in fresh if r.source == "transcript"]
+        visual = [r for r in fresh if r.source == "visual"]
         clips: list[PlanClip] = []
-        for r in results[:max_clips]:
+        filled = 0.0
+
+        def take(r, max_len: float, purpose: str) -> float:
+            length = min(r.end_time - r.start_time, max_len)
+            if length < 0.8:
+                return 0.0
+            self._used_segments.add(r.segment_id)
             clips.append(PlanClip(
-                video_id=r.video_id, filename=r.filename,
-                source_start=r.start_time, source_end=r.end_time,
-                purpose=query, score=r.score, reason=r.reason))
+                video_id=r.video_id, filename=r.filename, source_start=r.start_time,
+                source_end=r.start_time + length, purpose=purpose, score=r.score,
+                reason=r.reason))
+            return length
+
+        for r in talk:
+            if filled >= section_seconds - 0.5:
+                break
+            filled += take(r, section_seconds - filled, query)
+        if talk and clips:
+            # Cutaways: up to one B-roll shot per ~pace_max seconds of talking.
+            for r in visual[: max(1, int(filled // max(pace_max, 1.0)) // 2)]:
+                take(r, min(pace_max, filled), f"b-roll: {query}")
+        else:
+            shot_max = min(pace_max, 5.0)  # silent B-roll shots stay short
+            for r in visual:
+                if filled >= section_seconds - 0.5:
+                    break
+                filled += take(r, min(shot_max, section_seconds - filled), query)
+        if not clips:
+            # Fall back to the best unused B-roll (real footage, flagged), so a
+            # short-form edit is not left with holes.
+            for seg in self._filler_segments():
+                if filled >= section_seconds - 0.5:
+                    break
+                length = min(seg["end_time"] - seg["start_time"], pace_max, 5.0,
+                             section_seconds - filled)
+                if length < 0.8:
+                    continue
+                self._used_segments.add(seg["id"])
+                clips.append(PlanClip(
+                    video_id=seg["video_id"], filename=seg["filename"],
+                    source_start=seg["start_time"], source_end=seg["start_time"] + length,
+                    purpose=query, score=0.0,
+                    reason="Filler B-roll: no direct match for this part"))
+                filled += length
+            if clips:
+                self._note_unresolved(f"Used filler B-roll (no direct match) for: {query}")
         if not clips:
             # Record unmet requirement instead of inventing footage.
             self._note_unresolved(f"No footage found for: {query}")
         return clips
+
+    def _filler_segments(self) -> list[dict]:
+        rows = self.ctx.repo.query_all(
+            """SELECT vs.id, vs.video_id, vs.start_time, vs.end_time, v.filename,
+                      vs.broll_score, vs.sharpness
+               FROM visual_segments vs JOIN videos v ON v.id = vs.video_id
+               WHERE v.project_id = ? AND v.available = 1
+               ORDER BY (vs.broll_score + vs.sharpness) DESC;""", (self.ctx.project_id,))
+        return [dict(r) for r in rows if r["id"] not in self._used_segments]
 
     def _note_unresolved(self, message: str) -> None:
         # Stored on the plan after sections are built.

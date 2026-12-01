@@ -20,7 +20,8 @@ class LocalWhisperProvider(SpeechProvider):
     """Wraps faster-whisper. Models download on first use (HuggingFace cache)."""
 
     def __init__(self, model: str = "small", device: str = "cpu",
-                 compute_type: str = "int8") -> None:
+                 compute_type: str = "int8", download_root: str | None = None) -> None:
+        self._download_root = download_root
         self._model_name = model
         self._device = device
         self._compute_type = compute_type
@@ -49,7 +50,8 @@ class LocalWhisperProvider(SpeechProvider):
             log.info("loading whisper model", extra={
                 "action": "load_model", "status": "start", "model": self._model_name})
             self._model = WhisperModel(
-                self._model_name, device=self._device, compute_type=self._compute_type)
+                self._model_name, device=self._device, compute_type=self._compute_type,
+                download_root=self._download_root)
             log.info("whisper model loaded", extra={
                 "action": "load_model", "status": "done", "model": self._model_name})
         return self._model
@@ -64,8 +66,11 @@ class LocalWhisperProvider(SpeechProvider):
             raise FileNotFoundError(f"Audio file not found: {audio_path}")
         model = self._load()
         try:
+            # Pass decoded samples instead of a path: faster-whisper's own file
+            # decoder breaks with newer PyAV versions ("metadata_errors").
+            audio = load_wav_16k(audio_path)
             segments_iter, info = model.transcribe(
-                audio_path, beam_size=5, vad_filter=True)
+                audio if audio is not None else audio_path, beam_size=5, vad_filter=True)
             language = info.language if hasattr(info, "language") else ""
             segments: list[TranscriptSegment] = []
             for seg in segments_iter:
@@ -79,7 +84,24 @@ class LocalWhisperProvider(SpeechProvider):
                 ))
             return segments
         except Exception as exc:  # noqa: BLE001
-            raise ProviderUnavailable(f"transcription failed: {exc}") from exc
+            # A real failure: surface it (retry / failed), never hide it as "skipped".
+            raise RuntimeError(f"transcription failed: {exc}") from exc
+
+
+def load_wav_16k(path: str):
+    """Read a 16 kHz mono 16-bit PCM WAV (what the audio stage writes) into
+    float32 samples. Returns None for anything else."""
+    import wave
+
+    import numpy as np
+    try:
+        with wave.open(str(path), "rb") as w:
+            if w.getframerate() != 16000 or w.getnchannels() != 1 or w.getsampwidth() != 2:
+                return None
+            data = w.readframes(w.getnframes())
+    except (wave.Error, EOFError, OSError):
+        return None
+    return np.frombuffer(data, dtype=np.int16).astype(np.float32) / 32768.0
 
 
 class NoneSpeechProvider(SpeechProvider):
@@ -97,11 +119,104 @@ class NoneSpeechProvider(SpeechProvider):
         raise ProviderUnavailable("No speech provider configured")
 
 
+class GroqSpeechProvider(SpeechProvider):
+    """Whisper large-v3 on Groq's free tier (fast, accurate, no local CPU).
+
+    The free tier caps uploads at 25 MB, so the 16 kHz WAV is split into
+    10-minute chunks (~19 MB each) and timestamps are offset back. If Groq
+    fails (quota, network) and a local fallback is given, it is used instead.
+    """
+
+    URL = "https://api.groq.com/openai/v1/audio/transcriptions"
+    CHUNK_SECONDS = 600
+
+    def __init__(self, api_key: str, model: str = "whisper-large-v3",
+                 fallback: SpeechProvider | None = None) -> None:
+        self.api_key = api_key
+        self.model = model or "whisper-large-v3"
+        self.fallback = fallback
+
+    @property
+    def available(self) -> bool:
+        return bool(self.api_key)
+
+    @property
+    def model_version(self) -> str:
+        return f"groq:{self.model}"
+
+    def unload(self) -> None:
+        if self.fallback is not None and hasattr(self.fallback, "unload"):
+            self.fallback.unload()
+
+    def transcribe(self, audio_path: str) -> list[TranscriptSegment]:
+        if not Path(audio_path).exists():
+            raise FileNotFoundError(f"Audio file not found: {audio_path}")
+        try:
+            return self._transcribe_groq(audio_path)
+        except Exception as exc:  # noqa: BLE001
+            if self.fallback is not None and self.fallback.available:
+                log.warning("groq transcription failed; using local whisper", extra={
+                    "error": str(exc)})
+                return self.fallback.transcribe(audio_path)
+            raise RuntimeError(f"Groq transcription failed: {exc}") from exc
+
+    def _chunks(self, audio_path: str):
+        import io
+        import wave
+        with wave.open(str(audio_path), "rb") as w:
+            rate, frames_total = w.getframerate(), w.getnframes()
+            per_chunk = rate * self.CHUNK_SECONDS
+            offset = 0
+            while offset < frames_total:
+                data = w.readframes(per_chunk)
+                buf = io.BytesIO()
+                with wave.open(buf, "wb") as out:
+                    out.setnchannels(w.getnchannels())
+                    out.setsampwidth(w.getsampwidth())
+                    out.setframerate(rate)
+                    out.writeframes(data)
+                yield offset / rate, buf.getvalue()
+                offset += per_chunk
+
+    def _transcribe_groq(self, audio_path: str) -> list[TranscriptSegment]:
+        from backend.ai.http import post_multipart
+        segments: list[TranscriptSegment] = []
+        for start_offset, wav_bytes in self._chunks(audio_path):
+            data = post_multipart(
+                self.URL, {"model": self.model, "response_format": "verbose_json",
+                           "temperature": "0"},
+                "file", "audio.wav", wav_bytes, "audio/wav",
+                {"Authorization": f"Bearer {self.api_key}"})
+            language = data.get("language", "")
+            for seg in data.get("segments") or []:
+                text = (seg.get("text") or "").strip()
+                if not text:
+                    continue
+                segments.append(TranscriptSegment(
+                    start=float(seg.get("start", 0)) + start_offset,
+                    end=float(seg.get("end", 0)) + start_offset, text=text,
+                    confidence=float(seg.get("avg_logprob", 0) or 0), language=language))
+        return segments
+
+
 def get_speech_provider(settings: Settings | None = None) -> SpeechProvider:
     settings = settings or get_settings()
     cfg = settings.models.speech
-    if cfg.provider == "local":
-        return LocalWhisperProvider(
-            model=cfg.model or "small", device=cfg.device,
-            compute_type=cfg.compute_type)
+    provider = (cfg.provider or "none").lower()
+    local = None
+    if provider in ("local", "auto", "groq"):
+        local = LocalWhisperProvider(
+            model=cfg.model if cfg.model and not cfg.model.startswith("whisper-large") else "small",
+            device=cfg.device, compute_type=cfg.compute_type,
+            download_root=str(Path(settings.models_path) / "whisper"))
+    if provider in ("auto", "groq"):
+        from backend.config.secrets import get_secret
+        key = get_secret("groq", settings)
+        if key:
+            model = cfg.model if cfg.model.startswith("whisper-large") else "whisper-large-v3"
+            return GroqSpeechProvider(key, model, fallback=local)
+        if provider == "groq":
+            return NoneSpeechProvider()
+    if local is not None:
+        return local
     return NoneSpeechProvider()

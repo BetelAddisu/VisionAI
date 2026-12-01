@@ -89,7 +89,24 @@ class OpenAICompatibleProvider(LLMProvider):
 def get_llm_provider(settings: Settings | None = None) -> LLMProvider:
     settings = settings or get_settings()
     cfg = settings.models.llm
-    if cfg.provider == "openai-compatible":
+    provider = (cfg.provider or "none").lower()
+    if provider in ("auto", "gemini", "groq"):
+        from backend.config.secrets import get_secret
+        if provider in ("auto", "gemini"):
+            key = get_secret("gemini", settings)
+            if key:
+                from backend.ai.gemini import GeminiClient, GeminiLLMProvider
+                model = cfg.model if cfg.model.startswith("gemini") else ""
+                return GeminiLLMProvider(GeminiClient(key, model))
+        if provider in ("auto", "groq"):
+            key = get_secret("groq", settings)
+            if key:
+                # Groq serves an OpenAI-compatible API with free-tier models.
+                model = cfg.model if provider == "groq" and cfg.model else "llama-3.3-70b-versatile"
+                return OpenAICompatibleProvider(
+                    base_url="https://api.groq.com/openai", model=model, api_key=key)
+        return NoneLLMProvider()
+    if provider == "openai-compatible":
         if not cfg.base_url:
             return NoneLLMProvider()
         return OpenAICompatibleProvider(

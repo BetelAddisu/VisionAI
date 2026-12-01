@@ -43,6 +43,7 @@ def tmp_settings(tmp_path: Path):
     (data_dir / "models").mkdir(parents=True)
     (data_dir / "logs").mkdir(parents=True)
     overrides = {
+        "app": {"data_dir": str(data_dir)},
         "storage": {
             "projects_dir": str(data_dir / "projects"),
             "cache_dir": str(data_dir / "cache"),
@@ -52,6 +53,10 @@ def tmp_settings(tmp_path: Path):
         "models": {
             "speech": {"provider": "none"},
             "embeddings": {"provider": "local", "dimension": 64},
+            # No network/model downloads in tests; visual tests inject stubs.
+            "vision": {"provider": "none"},
+            "visual_search": {"provider": "none"},
+            "llm": {"provider": "none"},
         },
         "logging": {"level": "WARNING", "format": "text"},
     }
