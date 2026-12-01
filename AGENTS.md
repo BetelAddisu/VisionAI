@@ -8,12 +8,15 @@ Local-first AI video post-production assistant for DaVinci Resolve. Python/FastA
 - `backend/core/` — ProjectContext, ProjectManager
 - `backend/database/` — Connection, migrations, repository
 - `backend/indexing/` — VideoIndexer (scanner, validator, hasher, metadata, thumbnails)
-- `backend/pipeline/` — AnalysisPipeline orchestrator + stages (scenes, audio, transcription, frames, quality, embeddings)
-- `backend/ai/` — Provider interfaces (SpeechProvider, VisionProvider, EmbeddingProvider, LLMProvider) + implementations
+- `backend/pipeline/` — AnalysisPipeline orchestrator + stages (scenes, audio, transcription, frames, quality, visual, embeddings)
+- `backend/ai/` — Provider interfaces + implementations: speech (local Whisper, Groq), vision (Gemini, offline CLIP tags), embeddings (MiniLM, hashing), LLM (Gemini, Groq, OpenAI-compatible); `clip_model.py`, `gemini.py`, `http.py`
+- `backend/creative/` — virality estimate (story/edit), thumbnails, colour grading (color.py), style templates (inspiration/presets), shorts, publishing kit
+- `backend/utils/media_tools.py` — ffmpeg cut/silence/loudness detection
+- `backend/launcher.py` + `packaging/` — Windows app (PyInstaller), smoke test
 - `backend/search/` — SearchEngine (FTS5 keyword + semantic + metadata + ranking)
 - `backend/planner/` — AIPlanner (grounded, rule-based + optional LLM refinement)
 - `backend/timeline/` — TimelineBuilder, models, validator, subtitles
-- `backend/export/` — DaVinci XML generator, SRT export, proxy workflow
+- `backend/export/` — DaVinci XML generator, SRT, MP4 render, CapCut pack, proxy workflow
 - `backend/jobs/` — JobQueue, JobHandler, worker, recovery
 - `backend/api/` — FastAPI app, routes, deps
 - `frontend/static/` — SPA (index.html, css/app.css, js/api.js, js/app.js)
@@ -26,15 +29,15 @@ Local-first AI video post-production assistant for DaVinci Resolve. Python/FastA
 ## Config
 - Default config: `config/default.yaml`
 - Override via `VISIONAI_CONFIG` env var pointing to a YAML file
-- AI providers default to local; `speech.provider: none` skips transcription cleanly
+- AI providers default to `auto` (cloud when a key is set, else offline); `none` skips cleanly
 
 ## Hardware Constraints
 Target: Intel Core i3-7020U, 12GB RAM, Intel UHD 620, HDD. Default: 1 heavy AI job at a time, sequential pipeline stages, model unloading between stages, proxy media support.
 
 ## Testing
-- 51 tests: unit (query_parser, ranking, embedding_provider, planner_rules, timeline), integration (indexing, analysis_pipeline, search, planner_timeline_export, jobs, frontend), e2e (api_workflow)
+- 119 tests: unit (query_parser, ranking, embedding_provider, planner_rules, timeline), integration (indexing, analysis_pipeline, search, planner_timeline_export, jobs, frontend), e2e (api_workflow)
 - Test videos generated via ffmpeg in conftest.py
-- `tmp_settings` fixture isolates data to temp dir, sets speech provider to "none"
+- `tmp_settings` fixture isolates data to temp dir; speech/vision/visual_search/llm = none (no network); visual tests use stub CLIP/vision
 
 ## API Surface
 All routes under `/api`. Key endpoints:

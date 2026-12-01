@@ -70,6 +70,73 @@ const API = (() => {
 
     // Settings
     appSettings: () => req("/settings/app"),
+    keyStatus: () => req("/settings/keys"),
+    setKey: (name, value) => req("/settings/keys", { method: "PUT", body: { name, value } }),
+    testKey: (name) => req(`/settings/keys/${name}/test`, { method: "POST" }),
+    providers: () => req("/settings/providers"),
+    platforms: () => req("/platforms"),
+
+    // Visual understanding
+    getVisual: (pid, vid) => req(`/projects/${pid}/videos/${vid}/visual`),
+    keyframeUrl: (pid, sid) => `/api/projects/${pid}/visual/${sid}/keyframe`,
+
+    // Render / CapCut / exports
+    renderTimeline: (pid, tid, platform, burn_subtitles, music, grade) =>
+      req(`/projects/${pid}/timelines/${tid}/render`, { method: "POST", body: { platform, burn_subtitles, music: music || null, grade: grade || null } }),
+    capcutPack: (pid, tid) => req(`/projects/${pid}/timelines/${tid}/capcut`, { method: "POST" }),
+    listExports: (pid) => req(`/projects/${pid}/exports`),
+    downloadUrl: (pid, path) => `/api/projects/${pid}/exports/download?path=${encodeURIComponent(path)}`,
+
+    // Inspiration / styles / shorts / publishing / music
+    listStyles: (pid) => req(`/projects/${pid}/styles`),
+    deleteStyle: (pid, id) => req(`/projects/${pid}/styles/${id}`, { method: "DELETE" }),
+    addInspiration: async (pid, formData) => {
+      const res = await fetch(`/api/projects/${pid}/inspiration`, { method: "POST", body: formData });
+      const data = await res.json().catch(() => ({}));
+      if (!res.ok) throw new Error(data.detail || `HTTP ${res.status}`);
+      return data;
+    },
+    makeShorts: (pid, body) => req(`/projects/${pid}/shorts`, { method: "POST", body }),
+    publishKit: (pid, tid) => req(`/projects/${pid}/timelines/${tid}/publish-kit`, { method: "POST" }),
+    listMusic: (pid) => req(`/projects/${pid}/music`),
+    uploadMusic: async (pid, file) => {
+      const fd = new FormData(); fd.append("music", file);
+      const res = await fetch(`/api/projects/${pid}/music`, { method: "POST", body: fd });
+      const data = await res.json().catch(() => ({}));
+      if (!res.ok) throw new Error(data.detail || `HTTP ${res.status}`);
+      return data;
+    },
+
+    // Colour grading
+    looks: () => req("/color/looks"),
+    listLuts: (pid) => req(`/projects/${pid}/luts`),
+    uploadLut: async (pid, file) => {
+      const fd = new FormData(); fd.append("lut", file);
+      const res = await fetch(`/api/projects/${pid}/luts`, { method: "POST", body: fd });
+      const data = await res.json().catch(() => ({}));
+      if (!res.ok) throw new Error(data.detail || `HTTP ${res.status}`);
+      return data;
+    },
+    getGrade: (pid, tid) => req(`/projects/${pid}/timelines/${tid}/grade`),
+    setGrade: (pid, tid, grade) => req(`/projects/${pid}/timelines/${tid}/grade`, { method: "PUT", body: { grade } }),
+    recommendGrade: (pid, tid) => req(`/projects/${pid}/timelines/${tid}/color/recommend`, { method: "POST" }),
+    previewGrade: async (pid, tid, grade) => {
+      const res = await fetch(`/api/projects/${pid}/timelines/${tid}/color/preview`, {
+        method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ grade }) });
+      if (!res.ok) { const d = await res.json().catch(() => ({})); throw new Error(d.detail || `HTTP ${res.status}`); }
+      return URL.createObjectURL(await res.blob());
+    },
+    exportLut: (pid, tid, grade) => req(`/projects/${pid}/timelines/${tid}/color/lut`, { method: "POST", body: { grade } }),
+
+    // Creative
+    analyzeStory: (pid, body) => req(`/projects/${pid}/story/analyze`, { method: "POST", body }),
+    analyzeEdit: (pid, tid) => req(`/projects/${pid}/timelines/${tid}/analyze`, { method: "POST" }),
+    makeThumbnails: async (pid, formData) => {
+      const res = await fetch(`/api/projects/${pid}/thumbnails`, { method: "POST", body: formData });
+      const data = await res.json().catch(() => ({}));
+      if (!res.ok) throw new Error(data.detail || `HTTP ${res.status}`);
+      return data;
+    },
     projectSettings: (pid) => req(`/projects/${pid}/settings`),
     setSetting: (pid, key, value) =>
       req(`/projects/${pid}/settings`, { method: "PUT", body: { key, value } }),

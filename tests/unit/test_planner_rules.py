@@ -48,3 +48,32 @@ def test_plan_to_dict_roundtrip():
     d = plan.to_dict()
     assert d["title"] == "t"
     assert d["sections"][0]["type"] == "hook"
+
+
+def _target(length: str) -> float:
+    from backend.planner.planner import AIPlanner, PlanInput
+    # _target_seconds does not use instance state; call it unbound.
+    return AIPlanner._target_seconds(None, PlanInput(brief="x", target_length=length))
+
+
+def test_target_length_parsing():
+    assert _target("15s") == 15
+    assert _target("90 seconds") == 90
+    assert _target("8 minutes") == 480
+    assert _target("2 min 30 s") == 150
+    assert _target("1:30") == 90
+    assert _target("45") == 45
+    assert _target("short") == 60
+    assert _target("") == 300
+    assert _target("whenever") == 300
+
+
+def test_xml_rate_ntsc_flags():
+    from xml.etree.ElementTree import Element
+    from backend.export.xml_generator import _rate
+    for fps, timebase, ntsc in ((25.0, "25", "FALSE"), (29.97, "30", "TRUE"),
+                                (23.976, "24", "TRUE"), (60.0, "60", "FALSE")):
+        el = Element("x")
+        _rate(el, fps)
+        assert el.find("rate/timebase").text == timebase
+        assert el.find("rate/ntsc").text == ntsc

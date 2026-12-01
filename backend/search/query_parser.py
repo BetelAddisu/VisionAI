@@ -46,3 +46,11 @@ def fts_query(query: str) -> str:
         return ""
     # Quote each term to avoid FTS5 syntax errors.
     return " ".join(f'"{kw}"' for kw in kws)
+
+
+def fts_query_any(query: str) -> str:
+    """FTS5 MATCH query matching ANY keyword (OR), ranked by BM25."""
+    kws = extract_keywords(query)
+    if not kws:
+        return ""
+    return " OR ".join(f'"{kw}"' for kw in kws)

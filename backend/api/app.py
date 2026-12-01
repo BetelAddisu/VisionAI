@@ -4,7 +4,6 @@ from __future__ import annotations
 from pathlib import Path
 
 from fastapi import FastAPI
-from fastapi.middleware.cors import CORSMiddleware
 from fastapi.responses import FileResponse
 from fastapi.staticfiles import StaticFiles
 
@@ -26,19 +25,30 @@ def create_app(container=None) -> FastAPI:
         version=settings.app.version,
         description="Local-first AI video post-production assistant.",
     )
-    app.add_middleware(
-        CORSMiddleware,
-        allow_origins=["*"],
-        allow_credentials=True,
-        allow_methods=["*"],
-        allow_headers=["*"],
-    )
+    # Only answer requests addressed to this computer by name (blocks "DNS
+    # rebinding" pages that pretend to be localhost). Add hosts (e.g. a LAN IP)
+    # with VISIONAI_ALLOWED_HOSTS=host1,host2.
+    import os
+
+    from starlette.middleware.trustedhost import TrustedHostMiddleware
+    extra = [h.strip() for h in os.environ.get("VISIONAI_ALLOWED_HOSTS", "").split(",") if h.strip()]
+    app.add_middleware(TrustedHostMiddleware,
+                       allowed_hosts=["127.0.0.1", "localhost", "testserver", *extra])
+    # No CORS: the UI is served from this same server. Allowing other origins
+    # would let any website you visit read your files/keys via localhost.
 
     if container is None:
         from backend.app_container import AppContainer
         container = AppContainer()
 
     app.state.container = container
+
+    @app.on_event("startup")
+    def _start_worker() -> None:
+        # Pending jobs (e.g. queued before a restart) run without user action.
+        worker = getattr(container, "worker", None)
+        if worker is not None and getattr(container, "autostart_worker", True):
+            worker.start_background()
     app.include_router(router, prefix="/api")
 
     @app.get("/health")

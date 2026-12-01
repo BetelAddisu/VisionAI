@@ -5,6 +5,7 @@ from pathlib import Path
 
 import cv2
 import numpy as np
+from backend.utils.imageio import uimread, uimwrite  # noqa: F401
 
 
 def analyze_quality(image_path: str | Path) -> dict[str, float]:
@@ -16,7 +17,7 @@ def analyze_quality(image_path: str | Path) -> dict[str, float]:
     - sharpness: 1 - (blur_score inverted), 0-1.
     - noise: high-frequency energy estimate, 0-1 (lower = cleaner).
     """
-    img = cv2.imread(str(image_path), cv2.IMREAD_GRAYSCALE)
+    img = uimread(str(image_path), cv2.IMREAD_GRAYSCALE)
     if img is None:
         return {"brightness": 0.0, "contrast": 0.0, "blur_score": 0.0,
                 "noise_score": 0.0, "sharpness": 0.0}

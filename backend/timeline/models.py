@@ -50,6 +50,27 @@ class Timeline:
     fps: float = 30.0
     clips: list[TimelineClip] = field(default_factory=list)
     subtitles: list[dict] = field(default_factory=list)
+    platform: str = "youtube"
+    # Section markers: {"start": seconds, "name": "Hook", "note": "..."}
+    markers: list[dict] = field(default_factory=list)
+    hints: dict = field(default_factory=dict)
+
+    @classmethod
+    def from_record(cls, record: dict) -> "Timeline":
+        """Rebuild a Timeline from a repository record (get_timeline)."""
+        data = record.get("timeline") or {}
+        clips = [TimelineClip(
+            id=c["id"], video_id=c["video_id"], filename=c.get("filename", ""),
+            source_path=c.get("source_path", ""), track=c["track"],
+            source_start=c["source_start"], source_end=c["source_end"],
+            timeline_start=c["timeline_start"], timeline_end=c["timeline_end"],
+            clip_type=c.get("clip_type", "video"), transition=c.get("transition", "hard_cut"),
+            label=c.get("label", "")) for c in data.get("clips", [])]
+        return cls(id=record["id"], name=record.get("name") or data.get("name", "AI Edit"),
+                   fps=record.get("fps") or data.get("fps", 30.0), clips=clips,
+                   subtitles=data.get("subtitles", []),
+                   platform=data.get("platform", "youtube"),
+                   markers=data.get("markers", []), hints=data.get("hints", {}))
 
     @property
     def duration(self) -> float:
@@ -67,4 +88,7 @@ class Timeline:
             "duration": self.duration,
             "clips": [c.to_dict() for c in self.clips],
             "subtitles": list(self.subtitles),
+            "platform": self.platform,
+            "markers": list(self.markers),
+            "hints": dict(self.hints),
         }

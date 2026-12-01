@@ -13,6 +13,7 @@ import cv2
 import numpy as np
 
 from backend.logging import get_logger
+from backend.utils.imageio import cv_path
 
 log = get_logger("scenes")
 
@@ -26,7 +27,7 @@ def detect_scenes(video_path: str | Path, *, threshold: float = 0.4,
     seeked sequentially in small steps.
     """
     video_path = Path(video_path)
-    cap = cv2.VideoCapture(str(video_path))
+    cap = cv2.VideoCapture(cv_path(video_path))
     if not cap.isOpened():
         raise RuntimeError(f"Cannot open video for scene detection: {video_path.name}")
     fps = cap.get(cv2.CAP_PROP_FPS) or 30.0

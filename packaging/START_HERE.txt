@@ -1,0 +1,18 @@
+VisionAI for Windows
+====================
+
+1. Double-click VisionAI.exe
+   - Windows may say "Windows protected your PC" (the app is not signed yet).
+     Click "More info" -> "Run anyway".
+2. A black window opens and your browser opens VisionAI (http://127.0.0.1:12000).
+   Keep the black window open while you work. Close it to stop VisionAI.
+3. Projects -> New project -> paste the path of a folder with your videos.
+4. First analysis downloads free offline AI models once (~700 MB in total:
+   speech ~460 MB, image ~155 MB, text ~23 MB). After that it works offline.
+5. Optional: Settings -> paste free Gemini / Groq keys for smarter results.
+
+Your projects, exports and models are saved in:
+   %LOCALAPPDATA%\VisionAI
+(paste that into the Explorer address bar to open it)
+
+ffmpeg is included in the "ffmpeg" folder (see FFMPEG-LICENSE.txt).

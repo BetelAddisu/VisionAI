@@ -27,6 +27,8 @@ class JobWorker:
         self._thread: threading.Thread | None = None
         self._stop = threading.Event()
         self._running_project: str | None = None
+        # Hardware rule: one heavy job at a time, whichever thread asks.
+        self._job_lock = threading.Lock()
 
     def register(self, job_type: str, handler: JobHandler) -> None:
         self._handlers[job_type] = handler
@@ -36,6 +38,12 @@ class JobWorker:
 
     def process_one(self, project_id: str) -> bool:
         """Claim and run a single pending job. Returns True if a job ran."""
+        with self._job_lock:
+            return self._process_one_locked(project_id)
+
+    def _process_one_locked(self, project_id: str) -> bool:
+        if project_id in self.project_manager.deleting:
+            return False
         ctx = self.project_manager.open_project(project_id)
         queue = JobQueue(ctx.repo)
         job = queue.claim_next(project_id)
@@ -74,18 +82,46 @@ class JobWorker:
             count += 1
         return count
 
-    def start_background(self, project_id: str, poll_interval: float = 1.0) -> None:
+    def start_background(self, project_id: str | None = None,
+                         poll_interval: float = 1.0) -> None:
+        """Start the single background worker thread. It serves every project
+        (one heavy job at a time); ``project_id`` is accepted for backwards
+        compatibility and simply checked first."""
         if self._thread and self._thread.is_alive():
             return
+
+        def _project_ids() -> list[str]:
+            ids = [p["id"] for p in self.project_manager.list_projects()
+                   if p.get("id") and p["id"] not in self.project_manager.deleting]
+            if project_id and project_id in ids:
+                ids.remove(project_id)
+                ids.insert(0, project_id)
+            return ids
 
         def _loop() -> None:
             while not self._stop.is_set():
                 try:
-                    if not self.process_one(project_id):
+                    ran = False
+                    for pid in _project_ids():
+                        if self._stop.is_set():
+                            break
+                        if self.process_one(pid):
+                            ran = True
+                            break  # re-check from the top: keeps ordering fair
+                    if not ran:
                         time.sleep(poll_interval)
                 except Exception as exc:  # noqa: BLE001
                     log.error("worker loop error", extra={"error": str(exc)})
                     time.sleep(poll_interval)
+
+        # Jobs left "running" when the app was closed start again.
+        for pid in _project_ids():
+            try:
+                n = self.project_manager.open_project(pid).repo.requeue_interrupted_jobs()
+                if n:
+                    log.info("requeued interrupted jobs", extra={"project_id": pid, "count": n})
+            except Exception as exc:  # noqa: BLE001
+                log.warning("requeue failed", extra={"project_id": pid, "error": str(exc)})
 
         self._stop.clear()
         self._thread = threading.Thread(target=_loop, daemon=True, name="visionai-worker")

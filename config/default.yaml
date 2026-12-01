@@ -54,6 +54,8 @@ pipeline:
   max_retries: 3
   # Thumbnail dimensions.
   thumbnail_width: 320
+  # Longest window (seconds) described by one keyframe for visual search.
+  visual_window: 8.0
 
 proxy:
   enabled: false
@@ -65,21 +67,37 @@ proxy:
 # AI model providers. Each can be swapped without rewriting the app.
 # "none" providers report unavailable cleanly rather than faking results.
 models:
+  # Speech-to-text.
+  #   auto  = Groq's free Whisper large-v3 when a Groq key is set, else local Whisper
+  #   groq  = Groq only;  local = Whisper on this computer;  none = off
   speech:
-    provider: "local"      # local | none
+    provider: "auto"
     model: "small"         # tiny | base | small | medium
     device: "cpu"
     compute_type: "int8"
+  # Describes keyframes so footage WITHOUT speech (B-roll) is searchable.
+  #   auto   = Gemini when a Gemini key is set in Settings, else offline CLIP tags
+  #   gemini = Google Gemini only (free key from aistudio.google.com; frames are sent to Google)
+  #   local  = offline CLIP tags only (nothing leaves the computer)
+  #   none   = off
   vision:
-    provider: "none"       # local | none (advanced: off by default on weak HW)
-    model: "qwen2.5-vl-3b"
+    provider: "auto"
+    model: "gemini-flash-latest"
+  # Offline text->image search with a small CLIP model (~155 MB, downloaded once).
+  visual_search:
+    provider: "clip"       # clip | none
+  # Meaning-based text search ("car" finds "vehicle").
+  #   auto = small offline sentence model (MiniLM, ~23 MB, downloaded once),
+  #          falling back to simple word hashing if it cannot be loaded
+  #   local = word hashing only;  none = keyword search only
   embeddings:
-    provider: "local"      # local (hashing) | none
-    model: "hashing-v1"
-    dimension: 256
+    provider: "auto"
+    dimension: 256         # used by word hashing only
+  # AI text for planning, story/virality analysis, titles and thumbnails.
+  #   auto = Gemini when a key is set, else rule-based only
   llm:
-    provider: "none"       # local | none | openai-compatible
-    model: "qwen3-4b"
+    provider: "auto"       # auto | gemini | openai-compatible | none
+    model: "gemini-flash-latest"
 
 search:
   ranking_weights:

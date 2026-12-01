@@ -37,6 +37,8 @@ class Database:
         self.db_path.parent.mkdir(parents=True, exist_ok=True)
         self.wal_mode = wal_mode
         self._local = threading.local()
+        self._all_conns: list[sqlite3.Connection] = []
+        self._conns_lock = threading.Lock()
         self._apply_pragmas()
 
     def _connect(self) -> sqlite3.Connection:
@@ -58,6 +60,8 @@ class Database:
     def connection(self) -> sqlite3.Connection:
         if not hasattr(self._local, "conn") or self._local.conn is None:
             self._local.conn = self._connect()
+            with self._conns_lock:
+                self._all_conns.append(self._local.conn)
         return self._local.conn
 
     def _apply_pragmas(self) -> None:
@@ -98,8 +102,24 @@ class Database:
 
     def close(self) -> None:
         if hasattr(self._local, "conn") and self._local.conn is not None:
-            self._local.conn.close()
+            conn = self._local.conn
             self._local.conn = None
+            with self._conns_lock:
+                if conn in self._all_conns:
+                    self._all_conns.remove(conn)
+            conn.close()
+
+    def close_all(self) -> None:
+        """Close connections opened by every thread (needed before deleting the
+        database file on Windows, where open files cannot be removed)."""
+        self.close()
+        with self._conns_lock:
+            conns, self._all_conns = self._all_conns, []
+        for conn in conns:
+            try:
+                conn.close()
+            except Exception:  # noqa: BLE001
+                pass
 
     # ---- Migrations -----------------------------------------------------
     def run_migrations(self) -> int:

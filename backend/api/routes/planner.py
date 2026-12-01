@@ -20,6 +20,17 @@ class PlanRequest(BaseModel):
     platform: str = "youtube"
     target_length: str = ""
     style: str = ""
+    style_id: str = ""        # "preset:fast_tiktok" or a saved inspiration id
+
+
+def resolve_style(ctx, style_id: str) -> dict | None:
+    if not style_id:
+        return None
+    from backend.creative.style import preset_templates
+    for tpl in preset_templates():
+        if tpl["id"] == style_id:
+            return tpl
+    return ctx.repo.get_style_template(style_id)
 
 
 @router.post("/projects/{project_id}/plan")
@@ -29,7 +40,7 @@ def create_plan(payload: PlanRequest,
     session_id, plan = planner.create_plan(PlanInput(
         brief=payload.brief, script=payload.script, audience=payload.audience,
         platform=payload.platform, target_length=payload.target_length,
-        style=payload.style))
+        style=payload.style, template=resolve_style(ctx, payload.style_id)))
     return {"session_id": session_id, "plan": plan.to_dict()}
 
 

@@ -1,18 +1,25 @@
 """Timeline routes."""
 from __future__ import annotations
 
+from pathlib import Path
 from typing import Any
 
 from fastapi import APIRouter, Depends, HTTPException
+from fastapi.responses import FileResponse
 from pydantic import BaseModel
 
-from backend.api.deps import get_project_context
+from backend.api.deps import get_container, get_project_context
 from backend.core import ProjectContext
 from backend.export import export_davinci_xml, export_srt
 from backend.planner import AIPlanner, PlanInput
 from backend.timeline import TimelineBuilder
 
 router = APIRouter()
+
+
+def log_lut_error(exc: Exception) -> None:
+    from backend.logging import get_logger
+    get_logger("export").warning("grade LUT not written", extra={"error": str(exc)})
 
 
 class BuildTimelineRequest(BaseModel):
@@ -26,25 +33,8 @@ def build_timeline(payload: BuildTimelineRequest,
     session = ctx.repo.get_planner_session(payload.session_id)
     if not session or not session.get("plan"):
         raise HTTPException(status_code=404, detail="Plan session not found")
-    from backend.planner.types import EditPlan, PlanClip, PlanSection
-    plan_dict = session["plan"]
-    sections = []
-    for s in plan_dict.get("sections", []):
-        clips = [PlanClip(**c) for c in s.get("clips", [])]
-        sections.append(PlanSection(
-            type=s["type"], label=s["label"], target_start=s.get("target_start", 0),
-            target_duration=s.get("target_duration", 0), clips=clips,
-            instructions=s.get("instructions", [])))
-    plan = EditPlan(
-        title=plan_dict.get("title", "AI Edit"),
-        platform=plan_dict.get("platform", "youtube"),
-        target_length=plan_dict.get("target_length", ""),
-        sections=sections,
-        recommendations=plan_dict.get("recommendations", []),
-        color_recommendation=plan_dict.get("color_recommendation", {}),
-        music_recommendation=plan_dict.get("music_recommendation", {}),
-        unresolved=plan_dict.get("unresolved", []),
-    )
+    from backend.planner.types import EditPlan
+    plan = EditPlan.from_dict(session["plan"])
     builder = TimelineBuilder(ctx)
     timeline = builder.build(plan, session_id=payload.session_id, name=payload.name)
     return {"timeline_id": timeline.id, "timeline": timeline.to_dict()}
@@ -65,24 +55,21 @@ def get_timeline(timeline_id: str,
 
 
 @router.post("/projects/{project_id}/timelines/{timeline_id}/export")
-def export_timeline(timeline_id: str, version: int = 1,
+def export_timeline(timeline_id: str, version: int | None = None,
                     ctx: ProjectContext = Depends(get_project_context)) -> dict[str, Any]:
     tl_dict = ctx.repo.get_timeline(timeline_id)
     if not tl_dict:
         raise HTTPException(status_code=404, detail="Timeline not found")
-    from backend.timeline.models import Timeline, TimelineClip
-    tl_json = tl_dict["timeline"] or {"clips": []}
-    clips = [TimelineClip(
-        id=c["id"], video_id=c["video_id"], filename=c.get("filename", ""),
-        source_path=c.get("source_path", ""), track=c["track"],
-        source_start=c["source_start"], source_end=c["source_end"],
-        timeline_start=c["timeline_start"], timeline_end=c["timeline_end"],
-        clip_type=c.get("clip_type", "video"), transition=c.get("transition", "hard_cut"),
-        label=c.get("label", "")) for c in tl_json.get("clips", [])]
-    timeline = Timeline(
-        id=tl_dict["id"], name=tl_dict["name"], fps=tl_dict.get("fps", 30),
-        clips=clips, subtitles=tl_json.get("subtitles", []))
+    from backend.timeline.models import Timeline
+    timeline = Timeline.from_record(tl_dict)
     result = export_davinci_xml(ctx, timeline, version=version)
+    from backend.jobs_handlers.handlers import _write_grade_lut
+    try:
+        lut = _write_grade_lut(ctx, timeline, Path(result["xml"]).parent)
+    except Exception as exc:  # noqa: BLE001 - the XML is written; the LUT is a bonus
+        log_lut_error(exc)
+        lut = None
+    result["lut"] = str(lut) if lut else None
     return result
 
 
@@ -98,3 +85,68 @@ def export_timeline_srt(timeline_id: str,
                         fps=tl_dict.get("fps", 30), subtitles=tl_json.get("subtitles", []))
     path = export_srt(ctx, timeline)
     return {"srt": path}
+
+
+# ---- Render (finished MP4) and CapCut pack -------------------------------
+class RenderRequest(BaseModel):
+    platform: str | None = None       # default: the timeline's platform
+    burn_subtitles: bool = True
+    music: str | None = None           # a file uploaded via /music (your own track)
+    music_volume: float = 0.25
+    grade: dict | None = None          # colour grade; saved on the timeline when given
+
+
+@router.post("/projects/{project_id}/timelines/{timeline_id}/render")
+def render_timeline(timeline_id: str, payload: RenderRequest,
+                    ctx: ProjectContext = Depends(get_project_context),
+                    container=Depends(get_container)) -> dict[str, Any]:
+    if not ctx.repo.get_timeline(timeline_id):
+        raise HTTPException(status_code=404, detail="Timeline not found")
+    grade = None
+    if payload.grade is not None:
+        from backend.creative.color import normalize_grade
+        grade = normalize_grade(payload.grade)
+        ctx.repo.update_timeline_hints(timeline_id, grade=grade)
+    job_id = ctx.repo.create_job(project_id=ctx.project_id, job_type="render", payload={
+        "grade": grade,
+        "timeline_id": timeline_id, "platform": payload.platform,
+        "burn_subtitles": payload.burn_subtitles, "music": payload.music,
+        "music_volume": payload.music_volume})
+    container.worker.start_background()
+    return {"job_id": job_id, "status": "pending"}
+
+
+@router.post("/projects/{project_id}/timelines/{timeline_id}/capcut")
+def capcut_pack(timeline_id: str, ctx: ProjectContext = Depends(get_project_context),
+                container=Depends(get_container)) -> dict[str, Any]:
+    if not ctx.repo.get_timeline(timeline_id):
+        raise HTTPException(status_code=404, detail="Timeline not found")
+    job_id = ctx.repo.create_job(project_id=ctx.project_id, job_type="capcut",
+                                 payload={"timeline_id": timeline_id})
+    container.worker.start_background()
+    return {"job_id": job_id, "status": "pending"}
+
+
+@router.get("/projects/{project_id}/exports")
+def list_exports(ctx: ProjectContext = Depends(get_project_context)) -> list[dict[str, Any]]:
+    root = Path(ctx.exports_path)
+    files = []
+    if root.exists():
+        for f in root.rglob("*"):
+            if f.is_file() and not f.name.startswith(".") and "_work" not in f.parts:
+                st = f.stat()
+                files.append({"path": f.relative_to(root).as_posix(), "name": f.name,
+                              "folder": f.parent.relative_to(root).as_posix(),
+                              "size": st.st_size, "modified": st.st_mtime,
+                              "full_path": str(f)})
+    files.sort(key=lambda x: x["modified"], reverse=True)
+    return files
+
+
+@router.get("/projects/{project_id}/exports/download")
+def download_export(path: str, ctx: ProjectContext = Depends(get_project_context)):
+    root = Path(ctx.exports_path).resolve()
+    target = (root / path).resolve()
+    if root not in target.parents or not target.is_file():
+        raise HTTPException(status_code=404, detail="File not found")
+    return FileResponse(str(target), filename=target.name)

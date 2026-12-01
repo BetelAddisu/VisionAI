@@ -10,6 +10,7 @@ from pathlib import Path
 import cv2
 
 from backend.logging import get_logger
+from backend.utils.imageio import cv_path, uimread, uimwrite  # noqa: F401
 
 log = get_logger("frames")
 
@@ -23,7 +24,7 @@ def sample_frames(video_path: str | Path, output_dir: str | Path,
     video_path = Path(video_path)
     output_dir = Path(output_dir)
     output_dir.mkdir(parents=True, exist_ok=True)
-    cap = cv2.VideoCapture(str(video_path))
+    cap = cv2.VideoCapture(cv_path(video_path))
     if not cap.isOpened():
         raise RuntimeError(f"Cannot open video for frame sampling: {video_path.name}")
     fps = cap.get(cv2.CAP_PROP_FPS) or 30.0
@@ -43,7 +44,7 @@ def sample_frames(video_path: str | Path, output_dir: str | Path,
                 frame = cv2.resize(frame, (width, int(frame.shape[0] * scale)))
             stamp = f"{int(t * 1000):08d}"
             img_path = output_dir / f"frame_{stamp}.jpg"
-            cv2.imwrite(str(img_path), frame)
+            uimwrite(str(img_path), frame)
             results.append((t, str(img_path)))
             frame_idx += step_frames
             if total and frame_idx >= total:

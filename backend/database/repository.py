@@ -6,6 +6,7 @@ SQL, preserving the single-source-of-truth rule from 03-database.md.
 from __future__ import annotations
 
 import json
+import threading
 import uuid
 from datetime import datetime, timezone
 from typing import Any, Iterable
@@ -15,6 +16,9 @@ from backend.database.connection import Database
 
 def _now() -> str:
     return datetime.now(timezone.utc).isoformat()
+
+
+_HINTS_LOCK = threading.Lock()
 
 
 def _uuid() -> str:
@@ -242,6 +246,93 @@ class Repository:
         )
         return [dict(r) for r in rows]
 
+    # ---- Visual segments (footage understanding) -----------------------
+    def add_visual_segment(self, *, video_id: str, scene_number: int, start_time: float,
+                           end_time: float, keyframe_path: str | None,
+                           sharpness: float = 0.0) -> str:
+        sid = _uuid()
+        self.db.execute(
+            """INSERT INTO visual_segments (id, video_id, scene_number, start_time, end_time,
+               keyframe_path, sharpness, created_at) VALUES (?,?,?,?,?,?,?,?);""",
+            (sid, video_id, scene_number, start_time, end_time, keyframe_path,
+             sharpness, _now()))
+        return sid
+
+    def set_visual_description(self, segment_id: str, video_id: str, *, description: str,
+                               tags: list[str], setting: str = "", shot_type: str = "",
+                               lighting: str = "", mood: str = "", people: int = 0,
+                               broll_score: float = 0.5, provider: str = "",
+                               search_text: str = "") -> None:
+        self.db.execute(
+            """UPDATE visual_segments SET description=?, tags=?, setting=?, shot_type=?,
+               lighting=?, mood=?, people=?, broll_score=?, provider=? WHERE id=?;""",
+            (description, ", ".join(tags), setting, shot_type, lighting, mood, people,
+             broll_score, provider, segment_id))
+        self.db.execute("DELETE FROM visual_fts WHERE segment_id = ?;", (segment_id,))
+        text = search_text or " ".join([description, " ".join(tags)])
+        if text.strip():
+            self.db.execute(
+                "INSERT INTO visual_fts (segment_id, video_id, text) VALUES (?,?,?);",
+                (segment_id, video_id, text))
+
+    def clear_visual_segments(self, video_id: str) -> None:
+        self.db.execute("DELETE FROM visual_fts WHERE video_id = ?;", (video_id,))
+        self.db.execute(
+            "DELETE FROM embeddings WHERE video_id = ? AND source_type = 'visual';", (video_id,))
+        self.db.execute("DELETE FROM visual_segments WHERE video_id = ?;", (video_id,))
+
+    def list_visual_segments(self, video_id: str) -> list[dict[str, Any]]:
+        return [dict(r) for r in self.db.query_all(
+            "SELECT * FROM visual_segments WHERE video_id = ? ORDER BY start_time;",
+            (video_id,))]
+
+    def get_visual_segment(self, segment_id: str) -> dict[str, Any] | None:
+        row = self.db.query_one("SELECT * FROM visual_segments WHERE id = ?;", (segment_id,))
+        return dict(row) if row else None
+
+    def search_visual_fts(self, project_id: str, query: str, limit: int = 50) -> list[dict[str, Any]]:
+        rows = self.db.query_all(
+            """SELECT vs.*, f.rank, v.filename, v.path
+               FROM visual_fts f
+               JOIN visual_segments vs ON vs.id = f.segment_id
+               JOIN videos v ON v.id = vs.video_id
+               WHERE v.project_id = ? AND visual_fts MATCH ?
+               ORDER BY f.rank LIMIT ?;""",
+            (project_id, query, limit))
+        return [dict(r) for r in rows]
+
+    def get_vision_cache(self, image_hash: str, provider: str) -> str | None:
+        row = self.db.query_one(
+            "SELECT result_json FROM vision_cache WHERE image_hash = ? AND provider = ?;",
+            (image_hash, provider))
+        return row["result_json"] if row else None
+
+    def set_vision_cache(self, image_hash: str, provider: str, result_json: str) -> None:
+        self.db.execute(
+            """INSERT OR REPLACE INTO vision_cache (image_hash, provider, result_json, created_at)
+               VALUES (?,?,?,?);""", (image_hash, provider, result_json, _now()))
+
+    # ---- Style templates (video inspiration) ---------------------------
+    def save_style_template(self, template: dict) -> str:
+        self.db.execute(
+            """INSERT OR REPLACE INTO style_templates (id, name, source, template_json, created_at)
+               VALUES (?,?,?,?,?);""",
+            (template["id"], template.get("name", "Inspiration"), template.get("source", "video"),
+             json.dumps(template), _now()))
+        return template["id"]
+
+    def list_style_templates(self) -> list[dict[str, Any]]:
+        rows = self.db.query_all("SELECT template_json FROM style_templates ORDER BY created_at DESC;")
+        return [json.loads(r["template_json"]) for r in rows]
+
+    def get_style_template(self, template_id: str) -> dict[str, Any] | None:
+        row = self.db.query_one("SELECT template_json FROM style_templates WHERE id = ?;",
+                                (template_id,))
+        return json.loads(row["template_json"]) if row else None
+
+    def delete_style_template(self, template_id: str) -> None:
+        self.db.execute("DELETE FROM style_templates WHERE id = ?;", (template_id,))
+
     # ---- Frames / objects / quality ------------------------------------
     def add_frame(self, *, video_id: str, timestamp: float, image_path: str) -> str:
         fid = _uuid()
@@ -357,6 +448,12 @@ class Repository:
             r["payload"] = json.loads(r["payload"] or "{}")
         return rows
 
+    def requeue_interrupted_jobs(self) -> int:
+        """Jobs left 'running' by a closed app go back to 'pending'."""
+        cur = self.db.execute(
+            "UPDATE jobs SET status = 'pending', started_at = NULL WHERE status = 'running';")
+        return cur.rowcount or 0
+
     def claim_next_job(self, project_id: str) -> dict[str, Any] | None:
         """Atomically claim the next pending job (single heavy worker)."""
         row = self.db.query_one(
@@ -366,10 +463,13 @@ class Repository:
         )
         if not row:
             return None
-        self.db.execute(
-            "UPDATE jobs SET status = 'running', started_at = ? WHERE id = ?;",
+        cur = self.db.execute(
+            "UPDATE jobs SET status = 'running', started_at = ? "
+            "WHERE id = ? AND status = 'pending';",
             (_now(), row["id"]),
         )
+        if cur.rowcount != 1:
+            return None  # another thread claimed it first
         d = dict(row)
         d["status"] = "running"
         d["started_at"] = _now()
@@ -453,6 +553,19 @@ class Repository:
              timeline_json or "", 0, _now()),
         )
         return tid
+
+    def update_timeline_hints(self, timeline_id: str, **hints) -> dict[str, Any] | None:
+        """Merge values into the timeline's stored hints (e.g. its colour grade)."""
+        with _HINTS_LOCK, self.db.transaction() as conn:
+            row = conn.execute("SELECT timeline_json FROM timelines WHERE id = ?;",
+                               (timeline_id,)).fetchone()
+            if not row:
+                return None
+            data = json.loads(row["timeline_json"]) if row["timeline_json"] else {}
+            data.setdefault("hints", {}).update(hints)
+            conn.execute("UPDATE timelines SET timeline_json = ? WHERE id = ?;",
+                         (json.dumps(data), timeline_id))
+        return data
 
     def get_timeline(self, timeline_id: str) -> dict[str, Any] | None:
         row = self.db.query_one("SELECT * FROM timelines WHERE id = ?;", (timeline_id,))
