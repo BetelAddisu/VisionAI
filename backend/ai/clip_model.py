@@ -20,6 +20,7 @@ import numpy as np
 
 from backend.ai.base import ProviderUnavailable
 from backend.logging import get_logger
+from backend.utils.imageio import uimread, uimwrite  # noqa: F401
 
 log = get_logger("clip")
 
@@ -139,7 +140,7 @@ class ClipModel:
     @staticmethod
     def preprocess(image_path: str | Path) -> np.ndarray:
         import cv2
-        img = cv2.imread(str(image_path))
+        img = uimread(str(image_path))
         if img is None:
             raise ValueError(f"Cannot read image: {image_path}")
         img = cv2.cvtColor(img, cv2.COLOR_BGR2RGB)

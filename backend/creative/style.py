@@ -19,6 +19,7 @@ import numpy as np
 
 from backend.logging import get_logger
 from backend.utils.media_tools import detect_cuts, detect_silences, mean_volume_db
+from backend.utils.imageio import cv_path, uimread, uimwrite  # noqa: F401
 
 log = get_logger("style")
 
@@ -99,7 +100,7 @@ def _probe(path: str | Path) -> dict:
 
 def _sample_frames(path: str | Path, duration: float, count: int, out_dir: Path) -> list[str]:
     out_dir.mkdir(parents=True, exist_ok=True)
-    cap = cv2.VideoCapture(str(path))
+    cap = cv2.VideoCapture(cv_path(path))
     paths = []
     try:
         for i in range(count):
@@ -112,7 +113,7 @@ def _sample_frames(path: str | Path, duration: float, count: int, out_dir: Path)
             if w > 512:
                 frame = cv2.resize(frame, (512, int(h * 512 / w)))
             p = out_dir / f"insp_{i:02d}.jpg"
-            cv2.imwrite(str(p), frame)
+            uimwrite(str(p), frame)
             paths.append(str(p))
     finally:
         cap.release()
@@ -122,7 +123,7 @@ def _sample_frames(path: str | Path, duration: float, count: int, out_dir: Path)
 def _color_profile(frame_paths: list[str]) -> dict:
     """Average colour character of the inspiration + the closest built-in look."""
     from backend.creative.color import closest_look, frame_stats
-    stats = [frame_stats(img) for img in (cv2.imread(p) for p in frame_paths) if img is not None]
+    stats = [frame_stats(img) for img in (uimread(p) for p in frame_paths) if img is not None]
     if not stats:
         return {}
     prof = {k: round(float(np.mean([s[k] for s in stats])), 3)
@@ -136,7 +137,7 @@ def captions_likely(frame_paths: list[str]) -> bool:
     part of many frames (and not just a bright sky)."""
     hits = 0
     for p in frame_paths:
-        img = cv2.imread(p)
+        img = uimread(p)
         if img is None:
             continue
         h = img.shape[0]
@@ -292,7 +293,8 @@ def pacing_from_template(tpl: dict) -> tuple[float, float]:
 
 def apply_template_hints(tpl: dict) -> dict:
     """Render/timeline hints carried on the plan."""
-    return {"style_name": tpl.get("name", ""), "burn_subtitles": bool(tpl.get("captions")),
+    return {"style_name": tpl.get("name", ""), "style_id": tpl.get("id", ""),
+            "burn_subtitles": bool(tpl.get("captions")),
             "remove_silences": bool(tpl.get("remove_silences")),
             "broll_ratio": float(tpl.get("broll_ratio") or 0.4),
             "vertical": bool(tpl.get("vertical"))}

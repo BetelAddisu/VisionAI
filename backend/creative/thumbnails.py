@@ -23,6 +23,7 @@ import numpy as np
 from backend.export.fonts import load_font
 from backend.logging import get_logger
 from backend.planner.platform_rules import normalize_platform, profile_for
+from backend.utils.imageio import cv_path, uimread, uimwrite  # noqa: F401
 
 log = get_logger("thumbnails")
 
@@ -66,7 +67,7 @@ def detect_faces(img_bgr) -> list[tuple[int, int, int, int]]:
 
 def analyze_inspo(path: str | Path, gemini=None) -> dict:
     """Describe the style of an inspiration thumbnail."""
-    img = cv2.imread(str(path))
+    img = uimread(str(path))
     if img is None:
         raise ValueError("Could not read the inspiration image")
     small = cv2.resize(img, (160, max(8, int(160 * img.shape[0] / img.shape[1]))))
@@ -146,7 +147,7 @@ def candidate_frames(ctx, limit: int = 12) -> list[Candidate]:
                WHERE v.project_id = ? AND v.available = 1;""", (ctx.project_id,))
     cands: list[Candidate] = []
     for r in rows:
-        img = cv2.imread(r["keyframe_path"]) if r["keyframe_path"] else None
+        img = uimread(r["keyframe_path"]) if r["keyframe_path"] else None
         if img is None:
             continue
         hsv = cv2.cvtColor(img, cv2.COLOR_BGR2HSV)
@@ -177,7 +178,7 @@ def candidate_frames(ctx, limit: int = 12) -> list[Candidate]:
 
 
 def grab_frame(video_path: str, t: float):
-    cap = cv2.VideoCapture(str(video_path))
+    cap = cv2.VideoCapture(cv_path(video_path))
     try:
         cap.set(cv2.CAP_PROP_POS_MSEC, t * 1000.0)
         ok, frame = cap.read()
@@ -328,7 +329,7 @@ def generate_thumbnails(ctx, *, title: str, platform: str = "youtube", text: str
     for i, cand in enumerate(chosen):
         frame = grab_frame(cand.video_path, cand.time)
         if frame is None:
-            frame = cv2.imread(cand.keyframe)
+            frame = uimread(cand.keyframe)
         if frame is None:
             continue
         img, meta = compose(frame, text, style, size, layouts[i % len(layouts)])

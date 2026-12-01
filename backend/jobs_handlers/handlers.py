@@ -90,6 +90,11 @@ def handle_render(job: dict, ctx) -> None:
     while out.exists():
         out = out_dir / f"{base}_{n}.mp4"
         n += 1
+    # The grade chosen when the render was queued (later edits don't change it).
+    grade = payload.get("grade") if payload.get("grade") is not None else timeline.hints.get("grade")
+    lut = _lut_for(ctx, grade)
+    if grade and grade.get("lut") and not lut:
+        log.warning("grade LUT missing; rendering without it", extra={"lut": grade.get("lut")})
     music_path = None
     if payload.get("music"):
         candidate = (Path(ctx.cache_path) / "music" / Path(payload["music"]).name)
@@ -99,8 +104,7 @@ def handle_render(job: dict, ctx) -> None:
     render_mp4(timeline, out, media_info=media_info_for(ctx, timeline),
                work_dir=Path(ctx.cache_path) / "render_work" / job["id"],
                burn_subtitles=bool(payload.get("burn_subtitles", True)), platform=platform,
-               music_path=music_path, grade=timeline.hints.get("grade"),
-               lut_path=_lut_for(ctx, timeline.hints.get("grade")),
+               music_path=music_path, grade=grade, lut_path=lut,
                music_volume=max(0.0, min(1.0, float(0.25 if payload.get("music_volume") is None
                                                     else payload["music_volume"]))))
     log.info("render job done", extra={"job_id": job["id"], "path": str(out)})
@@ -117,7 +121,12 @@ def handle_capcut(job: dict, ctx) -> None:
     timeline = _load_timeline(ctx, payload["timeline_id"])
     out = Path(ctx.exports_path) / "capcut" / f"{safe_name(timeline.name)}_{timeline.id[:8]}"
     export_capcut_pack(timeline, out, srt_text=to_srt(timeline.subtitles) if timeline.subtitles else None)
-    if _write_grade_lut(ctx, timeline, out):
+    try:
+        lut_written = _write_grade_lut(ctx, timeline, out)
+    except Exception as exc:  # noqa: BLE001 - clips are ready; the LUT is a bonus
+        log.warning("grade LUT not written for CapCut pack", extra={"error": str(exc)})
+        lut_written = None
+    if lut_written:
         with (out / "HOW_TO_USE_IN_CAPCUT.txt").open("a", encoding="utf-8") as f:
             f.write("\nColour grade: select all clips > Adjust > LUT > import the *_grade.cube file.\n")
     log.info("capcut job done", extra={"job_id": job["id"], "path": str(out)})

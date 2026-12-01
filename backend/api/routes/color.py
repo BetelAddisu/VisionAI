@@ -12,6 +12,7 @@ from pydantic import BaseModel
 
 from backend.api.deps import get_project_context
 from backend.core import ProjectContext
+from backend.utils.imageio import uimread, uimwrite  # noqa: F401
 
 router = APIRouter()
 MAX_LUT_BYTES = 20 * 1024 * 1024
@@ -64,13 +65,16 @@ def upload_lut(lut: UploadFile = File(...),
     if Path(lut.filename or "").suffix.lower() != ".cube":
         raise HTTPException(status_code=400, detail="LUTs must be .cube files.")
     name = safe_name(Path(lut.filename).stem, 50) + ".cube"
+    import os
     dest = luts_dir(ctx) / name
-    _save_upload(lut, dest, MAX_LUT_BYTES)
+    part = dest.with_suffix(".part")
+    _save_upload(lut, part, MAX_LUT_BYTES)
     try:
-        size = validate_cube(dest)
+        size = validate_cube(part)
     except (ValueError, OSError) as exc:
-        dest.unlink(missing_ok=True)
+        part.unlink(missing_ok=True)   # an existing LUT with this name stays untouched
         raise HTTPException(status_code=400, detail=f"That LUT could not be read: {exc}") from exc
+    os.replace(part, dest)
     return {"name": name, "size": size}
 
 
@@ -117,10 +121,15 @@ def recommend(timeline_id: str, ctx: ProjectContext = Depends(get_project_contex
             img = grab_frame(c.source_path, (c.source_start + c.source_end) / 2)
             if img is not None:
                 p = tmp / f"{uuid.uuid4().hex}.jpg"
-                cv2.imwrite(str(p), img)
+                uimwrite(str(p), img)
                 frames.append(str(p))
+    style = None
+    if tl.hints.get("style_id"):
+        from backend.api.routes.planner import resolve_style
+        style = resolve_style(ctx, tl.hints["style_id"])
     try:
-        rec = recommend_grade(stats, platform=tl.platform, text=text, gemini=gem, frames=frames)
+        rec = recommend_grade(stats, platform=tl.platform, text=text, style=style,
+                              gemini=gem, frames=frames)
     finally:
         for f in frames:
             Path(f).unlink(missing_ok=True)
@@ -139,8 +148,10 @@ def preview(timeline_id: str, body: GradeBody,
         preview_image(tl, grade, out, lut_path=lut_path_for(ctx, grade))
     except RuntimeError as exc:
         raise HTTPException(status_code=400, detail=str(exc)) from exc
-    for old in sorted(out.parent.glob(f"grade_{timeline_id[:8]}_*.jpg"))[:-5]:
-        old.unlink(missing_ok=True)  # keep the folder small
+    olds = sorted((p for p in out.parent.glob(f"grade_{timeline_id[:8]}_*.jpg") if p != out),
+                  key=lambda p: p.stat().st_mtime)
+    for old in olds[:-4]:
+        old.unlink(missing_ok=True)  # keep the folder small, never the new preview
     return FileResponse(str(out), media_type="image/jpeg")
 
 

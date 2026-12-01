@@ -35,7 +35,7 @@ Local-first AI video post-production assistant for DaVinci Resolve. Python/FastA
 Target: Intel Core i3-7020U, 12GB RAM, Intel UHD 620, HDD. Default: 1 heavy AI job at a time, sequential pipeline stages, model unloading between stages, proxy media support.
 
 ## Testing
-- 115 tests: unit (query_parser, ranking, embedding_provider, planner_rules, timeline), integration (indexing, analysis_pipeline, search, planner_timeline_export, jobs, frontend), e2e (api_workflow)
+- 119 tests: unit (query_parser, ranking, embedding_provider, planner_rules, timeline), integration (indexing, analysis_pipeline, search, planner_timeline_export, jobs, frontend), e2e (api_workflow)
 - Test videos generated via ffmpeg in conftest.py
 - `tmp_settings` fixture isolates data to temp dir; speech/vision/visual_search/llm = none (no network); visual tests use stub CLIP/vision
 

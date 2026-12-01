@@ -157,3 +157,72 @@ def test_color_api_and_exports(indexed_project, tmp_settings):
     assert all(j["status"] == "completed" for j in jobs if j["job_type"] in ("render", "capcut")), jobs
     files = [f["name"] for f in client.get(f"/api/projects/{pid}/exports").json()]
     assert any(n.endswith("_grade.cube") and "capcut" for n in files)
+
+
+# ---- Review of the colour grading change ------------------------------------
+def test_bad_grade_values_never_crash():
+    g = color.normalize_grade({"look": ["x"], "exposure": "abc", "intensity": float("nan"),
+                               "lut": {"a": 1}, "warmth": 9})
+    assert g["look"] == "none" and g["exposure"] == 0 and g["intensity"] == 0.7
+    assert g["lut"] is None and g["warmth"] == 1.0
+    assert color.normalize_grade("not a dict")["look"] == "none"
+
+
+def test_cube_with_bad_numbers_is_rejected(tmp_path):
+    p = tmp_path / "x.cube"
+    p.write_text("LUT_3D_SIZE 2\n" + "1.0 x 2\n" * 8)
+    with pytest.raises(ValueError):
+        color.validate_cube(p)
+
+
+def test_unicode_folders(tmp_path):
+    from backend.utils.imageio import uimread, uimwrite
+    folder = tmp_path / "Bété Ünïcode"
+    folder.mkdir()
+    img = np.full((10, 10, 3), 128, np.uint8)
+    assert uimwrite(folder / "a.jpg", img) and uimread(folder / "a.jpg").shape == (10, 10, 3)
+    cube = color.export_cube({"look": "warm", "match": False}, folder / "warm.cube", level=4)
+    assert color.validate_cube(cube) == 16
+
+
+def test_preview_repeated_and_render_job_keeps_its_grade(indexed_project):
+    import threading
+    from fastapi.testclient import TestClient
+    from backend.api import create_app
+    from backend.app_container import AppContainer
+    from backend.planner.types import EditPlan, PlanClip, PlanSection
+    from backend.timeline import TimelineBuilder
+    ctx = indexed_project
+    container = AppContainer()
+    container.autostart_worker = False
+    client = TestClient(create_app(container=container))
+    pid = ctx.project_id
+    v = ctx.repo.list_videos(pid)[0]
+    tid = TimelineBuilder(ctx).build(EditPlan(
+        title="P", platform="youtube", target_length="2s",
+        sections=[PlanSection(type="hook", label="Hook", target_start=0, target_duration=2,
+                              clips=[PlanClip(video_id=v["id"], filename=v["filename"],
+                                              source_start=0, source_end=2)])])).id
+    for _ in range(9):  # used to delete the new image ~1 in 6 times once >5 existed
+        r = client.post(f"/api/projects/{pid}/timelines/{tid}/color/preview", json={"grade": {"look": "film"}})
+        assert r.status_code == 200
+    # A queued render keeps the grade it was queued with.
+    client.post(f"/api/projects/{pid}/timelines/{tid}/render",
+                json={"burn_subtitles": False, "grade": {"look": "black_white", "intensity": 1}})
+    client.put(f"/api/projects/{pid}/timelines/{tid}/grade", json={"grade": {"look": "vibrant"}})
+    job = [j for j in client.get(f"/api/projects/{pid}/jobs").json() if j["job_type"] == "render"][0]
+    assert job["payload"]["grade"]["look"] == "black_white"
+    # Invalid re-upload under an existing name keeps the good LUT.
+    good = color.export_cube({"look": "warm", "match": False}, Path(ctx.cache_path) / "g.cube", level=4)
+    with good.open("rb") as f:
+        assert client.post(f"/api/projects/{pid}/luts", files={"lut": ("keep.cube", f)}).status_code == 200
+    r = client.post(f"/api/projects/{pid}/luts", files={"lut": ("keep.cube", b"LUT_3D_SIZE 2\nnope\n")})
+    assert r.status_code == 400
+    assert color.validate_cube(Path(ctx.cache_path) / "luts" / "keep.cube") == 16
+    # Concurrent hint updates don't lose keys.
+    threads = [threading.Thread(target=ctx.repo.update_timeline_hints, args=(tid,), kwargs={f"k{i}": i})
+               for i in range(8)]
+    [t.start() for t in threads]
+    [t.join() for t in threads]
+    hints = ctx.repo.get_timeline(tid)["timeline"]["hints"]
+    assert all(hints.get(f"k{i}") == i for i in range(8))

@@ -256,3 +256,14 @@ planner default grade, inspiration colour profile, UI "Colour grading" panel (Ex
 - PyInstaller build + smoke test (now includes LUT upload, grade, preview, LUT export,
   graded render) passed; Windows CI run below.
 - 115 tests pass.
+
+### Fresh-context review of colour grading — 9 findings, all fixed
+1. Preview could delete the image it had just made (~1 in 6 after 5 previews) → cleanup by date, never the new file.
+2. A render could use a newer/older grade than the one it was queued with → grade saved first and carried in the job.
+3. **Non-ASCII Windows folders** (e.g. `C:\Users\Bété`): OpenCV can't read/write such paths → all image reads/writes now go through Unicode-safe helpers (`backend/utils/imageio.py`), video opening uses the Windows short path, LUT export/preview no longer use temp image files, and a LUT failure can no longer fail the XML export or CapCut pack. The Windows smoke test now runs from folders named "Bété" / "vidéos à monter".
+4. A bad re-upload with the same name no longer deletes the good LUT; renders warn if a LUT is missing.
+5–6. The colour panel can't overwrite the saved/recommended grade before it has loaded; XML/CapCut/LUT downloads use the panel's grade; "Suggest a grade" now also considers the chosen style/inspiration.
+7. Timeline hint updates are atomic (no lost keys under concurrent saves).
+8. Bad values (text, lists, NaN) never crash; LUT numbers are validated.
+9. Shot matching is measured once per render and reused by both render passes.
+- 119 tests pass.

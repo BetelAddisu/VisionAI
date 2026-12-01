@@ -16,6 +16,7 @@ from pathlib import Path
 from backend.ai.base import LLMProvider, LLMResponse, ProviderUnavailable
 from backend.ai.http import post_json
 from backend.logging import get_logger
+from backend.utils.imageio import uimread, uimwrite  # noqa: F401
 
 log = get_logger("gemini")
 
@@ -26,7 +27,7 @@ DEFAULT_MODEL = "gemini-flash-latest"
 def _image_part(path: str | Path, max_width: int = 512) -> dict:
     """JPEG-encode an image (downscaled to save free-tier tokens)."""
     import cv2
-    img = cv2.imread(str(path))
+    img = uimread(str(path))
     if img is None:
         raise ValueError(f"Cannot read image: {path}")
     h, w = img.shape[:2]

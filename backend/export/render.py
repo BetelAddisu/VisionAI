@@ -134,7 +134,8 @@ def subtitle_image(text: str, path: Path, width: int, vertical: bool,
     return path
 
 
-def _grade_for_clips(timeline: Timeline, grade: dict | None, lut_path: str | None):
+def _grade_for_clips(timeline: Timeline, grade: dict | None, lut_path: str | None,
+                     corrections: dict | None = None):
     """Returns clip -> ',filter,filter' (colour grade incl. per-clip shot matching)."""
     from backend.creative.color import (grade_filters, is_identity, match_corrections,
                                         normalize_grade, timeline_stats)
@@ -143,7 +144,8 @@ def _grade_for_clips(timeline: Timeline, grade: dict | None, lut_path: str | Non
     g = normalize_grade(grade)
     if is_identity(g, lut_path):
         return lambda clip: ""
-    corrections = match_corrections(timeline_stats(timeline)) if g["match"] else {}
+    if corrections is None:
+        corrections = match_corrections(timeline_stats(timeline)) if g["match"] else {}
 
     def chain(clip) -> str:
         filters = grade_filters(g, lut_path=lut_path, correction=corrections.get(clip.id))
@@ -165,7 +167,8 @@ def build_render_command(timeline: Timeline, output: Path, *, media_info: dict[s
                          work_dir: Path, burn_subtitles: bool = True,
                          platform: str | None = None, music_path: str | None = None,
                          music_volume: float = 0.25, grade: dict | None = None,
-                         lut_path: str | None = None, skip_main_grade: bool = False) -> list[str]:
+                         lut_path: str | None = None, skip_main_grade: bool = False,
+                         corrections: dict | None = None) -> list[str]:
     profile = profile_for(platform or timeline.platform)
     w, h = profile["width"], profile["height"]
     vertical = h > w
@@ -174,7 +177,7 @@ def build_render_command(timeline: Timeline, output: Path, *, media_info: dict[s
     main = timeline.clips_on("V1")
     if not main:
         raise ValueError("The timeline has no clips on the main track to render.")
-    color = _grade_for_clips(timeline, grade, lut_path)
+    color = _grade_for_clips(timeline, grade, lut_path, corrections)
     overlays = [c for c in timeline.clips if c.track != "V1" and c.track.startswith("V")]
 
     args: list[str] = [exe, "-y", "-hide_banner", "-loglevel", "error"]
@@ -273,7 +276,8 @@ TWO_PASS_CLIPS = 40
 
 def _main_track_two_pass(timeline: Timeline, *, media_info: dict[str, dict], work_dir: Path,
                          platform: str | None, timeout: int, grade: dict | None = None,
-                         lut_path: str | None = None) -> tuple[Timeline, dict[str, dict]]:
+                         lut_path: str | None = None,
+                         corrections: dict | None = None) -> tuple[Timeline, dict[str, dict]]:
     """Long edits: cut every main clip to its own small file (one ffmpeg run each),
     join them, and return a timeline whose main track is that single file. Keeps
     the final command short (Windows limit) and never opens hundreds of inputs."""
@@ -283,7 +287,7 @@ def _main_track_two_pass(timeline: Timeline, *, media_info: dict[str, dict], wor
     w, h = profile["width"], profile["height"]
     fps = timeline.fps or 30.0
     vertical = h > w
-    color = _grade_for_clips(timeline, grade, lut_path)
+    color = _grade_for_clips(timeline, grade, lut_path, corrections)
     parts = work_dir / "parts"
     parts.mkdir(parents=True, exist_ok=True)
     names = []
@@ -330,11 +334,17 @@ def render_mp4(timeline: Timeline, output: Path, *, media_info: dict[str, dict],
                timeout: int = 4 * 3600) -> Path:
     work_dir.mkdir(parents=True, exist_ok=True)
     output.parent.mkdir(parents=True, exist_ok=True)
+    corrections = None
+    if grade is not None or lut_path:
+        from backend.creative.color import match_corrections, normalize_grade, timeline_stats
+        # Shot matching measured once on the real clips (reused by both passes).
+        corrections = match_corrections(timeline_stats(timeline)) \
+            if normalize_grade(grade)["match"] else {}
     if len(timeline.clips_on("V1")) > TWO_PASS_CLIPS:
         timeline, media_info = _main_track_two_pass(timeline, media_info=media_info,
                                                     work_dir=work_dir, platform=platform,
                                                     timeout=timeout, grade=grade,
-                                                    lut_path=lut_path)
+                                                    lut_path=lut_path, corrections=corrections)
         # The main track is graded already; B-roll overlays still get the grade.
         main_done = True
     else:
@@ -342,7 +352,8 @@ def render_mp4(timeline: Timeline, output: Path, *, media_info: dict[str, dict],
     cmd = build_render_command(timeline, output, media_info=media_info, work_dir=work_dir,
                                burn_subtitles=burn_subtitles, platform=platform,
                                music_path=music_path, music_volume=music_volume,
-                               grade=grade, lut_path=lut_path, skip_main_grade=main_done)
+                               grade=grade, lut_path=lut_path, skip_main_grade=main_done,
+                               corrections=corrections)
     log.info("render start", extra={"action": "render", "status": "start",
                                     "timeline_id": timeline.id, "path": str(output)})
     proc = subprocess.run(cmd, capture_output=True, text=True, timeout=timeout)

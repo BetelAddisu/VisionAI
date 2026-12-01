@@ -6,6 +6,7 @@ SQL, preserving the single-source-of-truth rule from 03-database.md.
 from __future__ import annotations
 
 import json
+import threading
 import uuid
 from datetime import datetime, timezone
 from typing import Any, Iterable
@@ -15,6 +16,9 @@ from backend.database.connection import Database
 
 def _now() -> str:
     return datetime.now(timezone.utc).isoformat()
+
+
+_HINTS_LOCK = threading.Lock()
 
 
 def _uuid() -> str:
@@ -552,13 +556,15 @@ class Repository:
 
     def update_timeline_hints(self, timeline_id: str, **hints) -> dict[str, Any] | None:
         """Merge values into the timeline's stored hints (e.g. its colour grade)."""
-        record = self.get_timeline(timeline_id)
-        if not record:
-            return None
-        data = record.get("timeline") or {}
-        data.setdefault("hints", {}).update(hints)
-        self.db.execute("UPDATE timelines SET timeline_json = ? WHERE id = ?;",
-                        (json.dumps(data), timeline_id))
+        with _HINTS_LOCK, self.db.transaction() as conn:
+            row = conn.execute("SELECT timeline_json FROM timelines WHERE id = ?;",
+                               (timeline_id,)).fetchone()
+            if not row:
+                return None
+            data = json.loads(row["timeline_json"]) if row["timeline_json"] else {}
+            data.setdefault("hints", {}).update(hints)
+            conn.execute("UPDATE timelines SET timeline_json = ? WHERE id = ?;",
+                         (json.dumps(data), timeline_id))
         return data
 
     def get_timeline(self, timeline_id: str) -> dict[str, Any] | None:

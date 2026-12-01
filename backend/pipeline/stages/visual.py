@@ -21,6 +21,7 @@ from backend.ai.base import ProviderUnavailable, VisionDescription
 from backend.core import ProjectContext
 from backend.logging import get_logger
 from backend.pipeline.stages.embeddings import vector_to_blob
+from backend.utils.imageio import cv_path, uimread, uimwrite  # noqa: F401
 
 log = get_logger("visual")
 
@@ -46,7 +47,7 @@ def extract_keyframes(video_path: str, windows: list[tuple[int, float, float]],
                       out_dir: Path, width: int = 448) -> list[tuple[str | None, float]]:
     """Grab the middle frame of each window. Returns (path, sharpness)."""
     out_dir.mkdir(parents=True, exist_ok=True)
-    cap = cv2.VideoCapture(str(video_path))
+    cap = cv2.VideoCapture(cv_path(video_path))
     results: list[tuple[str | None, float]] = []
     try:
         for i, (_, start, end) in enumerate(windows):
@@ -64,7 +65,7 @@ def extract_keyframes(video_path: str, windows: list[tuple[int, float, float]],
             gray = cv2.cvtColor(frame, cv2.COLOR_BGR2GRAY)
             sharpness = min(1.0, float(cv2.Laplacian(gray, cv2.CV_64F).var()) / 500.0)
             path = out_dir / f"kf_{i:04d}_{int(start * 1000):08d}.jpg"
-            cv2.imwrite(str(path), frame, [cv2.IMWRITE_JPEG_QUALITY, 88])
+            uimwrite(str(path), frame, [cv2.IMWRITE_JPEG_QUALITY, 88])
             results.append((str(path), sharpness))
     finally:
         cap.release()

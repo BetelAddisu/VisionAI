@@ -865,12 +865,14 @@
             } catch (e) { toast(e.message, "error"); }
           } }, "Render MP4"),
           h("button", { class: "btn btn-sm btn-secondary", onclick: async () => {
-            try { const r = await API.exportTimeline(pid, t.id);
+            try { const g = readGrade(t.id); if (g) await API.setGrade(pid, t.id, g);
+              const r = await API.exportTimeline(pid, t.id);
               toast("DaVinci XML saved" + (r.srt ? " (+ subtitles)" : ""), "success"); loadExports(pid);
             } catch (e) { toast(e.message, "error"); }
           } }, "DaVinci XML"),
           h("button", { class: "btn btn-sm btn-secondary", onclick: async () => {
-            try { await API.capcutPack(pid, t.id); toast("Making CapCut pack…", "success"); watchJobs(pid); }
+            try { const g = readGrade(t.id); if (g) await API.setGrade(pid, t.id, g);
+              await API.capcutPack(pid, t.id); toast("Making CapCut pack…", "success"); watchJobs(pid); }
             catch (e) { toast(e.message, "error"); }
           } }, "CapCut pack"),
           h("button", { class: "btn btn-sm btn-ghost", onclick: async () => {
@@ -895,7 +897,8 @@
 
   function readGrade(tid) {
     const el = (k) => document.getElementById(`cg-${k}-${tid}`);
-    if (!el("look")) return null;
+    // Until the panel has loaded the saved grade, don't overwrite it.
+    if (!el("look") || el("look").dataset.ready !== "1") return null;
     const g = { look: el("look").value, intensity: parseFloat(el("intensity").value) / 100,
       match: el("match").checked, lut: el("lut").value || null };
     GRADE_SLIDERS.forEach(([k]) => { g[k] = parseFloat(el(k).value) / 100; });
@@ -919,7 +922,8 @@
     const recBox = h("div", { class: "help mb-8" }, "Loading colour suggestion…");
     const previewImg = h("img", { style: "width:100%;border-radius:6px;display:none;margin-top:10px", alt: "before and after" });
     const slider = (k, label, min, max) => h("div", { class: "field" },
-      h("label", {}, label), h("input", { type: "range", min: String(min), max: String(max), value: "0", id: id(k), style: "width:100%" }));
+      h("label", {}, label), h("input", { type: "range", min: String(min), max: String(max),
+        value: k === "intensity" ? "70" : "0", id: id(k), style: "width:100%" }));
     const panel = h("details", { class: "mb-16" },
       h("summary", { style: "cursor:pointer;font-weight:600;margin-bottom:10px" }, "Colour grading"),
       recBox,
@@ -965,6 +969,7 @@
         looks.forEach(l => lookSel.append(h("option", { value: l.id, title: l.about }, l.label)));
         luts.forEach(n => lutSel.append(h("option", { value: n }, n)));
         writeGrade(tid, cur.grade);
+        lookSel.dataset.ready = "1";
         const rec = cur.recommended;
         recBox.textContent = `Current: ${cur.description}.` +
           (rec ? ` Suggested: ${(rec.reasons || []).join(" ")}` : " Press “Suggest a grade” for a recommendation.");

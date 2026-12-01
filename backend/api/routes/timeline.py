@@ -17,6 +17,11 @@ from backend.timeline import TimelineBuilder
 router = APIRouter()
 
 
+def log_lut_error(exc: Exception) -> None:
+    from backend.logging import get_logger
+    get_logger("export").warning("grade LUT not written", extra={"error": str(exc)})
+
+
 class BuildTimelineRequest(BaseModel):
     session_id: str
     name: str | None = None
@@ -61,7 +66,8 @@ def export_timeline(timeline_id: str, version: int | None = None,
     from backend.jobs_handlers.handlers import _write_grade_lut
     try:
         lut = _write_grade_lut(ctx, timeline, Path(result["xml"]).parent)
-    except RuntimeError:
+    except Exception as exc:  # noqa: BLE001 - the XML is written; the LUT is a bonus
+        log_lut_error(exc)
         lut = None
     result["lut"] = str(lut) if lut else None
     return result
@@ -96,13 +102,16 @@ def render_timeline(timeline_id: str, payload: RenderRequest,
                     container=Depends(get_container)) -> dict[str, Any]:
     if not ctx.repo.get_timeline(timeline_id):
         raise HTTPException(status_code=404, detail="Timeline not found")
+    grade = None
+    if payload.grade is not None:
+        from backend.creative.color import normalize_grade
+        grade = normalize_grade(payload.grade)
+        ctx.repo.update_timeline_hints(timeline_id, grade=grade)
     job_id = ctx.repo.create_job(project_id=ctx.project_id, job_type="render", payload={
+        "grade": grade,
         "timeline_id": timeline_id, "platform": payload.platform,
         "burn_subtitles": payload.burn_subtitles, "music": payload.music,
         "music_volume": payload.music_volume})
-    if payload.grade is not None:
-        from backend.creative.color import normalize_grade
-        ctx.repo.update_timeline_hints(timeline_id, grade=normalize_grade(payload.grade))
     container.worker.start_background()
     return {"job_id": job_id, "status": "pending"}
 

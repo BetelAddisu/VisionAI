@@ -64,8 +64,9 @@ def step(msg: str) -> None:
 
 def main() -> int:
     exe = Path(sys.argv[1]).resolve()
-    home = Path(tempfile.mkdtemp(prefix="visionai-smoke-"))
-    media = home / "media"
+    # Accented folder names on purpose: Windows user folders like "C:\\Users\\Bété" must work.
+    home = Path(tempfile.mkdtemp(prefix="visionai-smoke-Bété-"))
+    media = home / "vidéos à monter"
     media.mkdir()
     ffmpeg = exe.parent / "ffmpeg" / ("ffmpeg.exe" if os.name == "nt" else "ffmpeg")
     ffmpeg = str(ffmpeg) if ffmpeg.exists() else shutil.which("ffmpeg")

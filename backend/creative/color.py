@@ -22,6 +22,7 @@ import cv2
 import numpy as np
 
 from backend.logging import get_logger
+from backend.utils.imageio import uimread, uimwrite  # noqa: F401
 
 log = get_logger("color")
 
@@ -49,17 +50,22 @@ def _f(x: float) -> str:
 
 def normalize_grade(grade: dict | None) -> dict:
     g = dict(DEFAULT_GRADE)
-    for k, v in (grade or {}).items():
-        if k in g:
-            g[k] = v
-    if g["look"] not in LOOKS:
-        g["look"] = "none"
-    for k in ("intensity",):
-        g[k] = max(0.0, min(1.0, float(g[k] or 0)))
+    src = grade if isinstance(grade, dict) else {}
+
+    def num(key, lo, hi):
+        try:
+            v = float(src.get(key, g[key]) or 0)
+        except (TypeError, ValueError):
+            v = float(DEFAULT_GRADE[key])
+        return max(lo, min(hi, v)) if v == v else float(DEFAULT_GRADE[key])  # NaN guard
+    look = src.get("look", "none")
+    g["look"] = look if isinstance(look, str) and look in LOOKS else "none"
+    g["intensity"] = num("intensity", 0.0, 1.0)
     for k in ("exposure", "contrast", "saturation", "warmth"):
-        g[k] = max(-1.0, min(1.0, float(g[k] or 0)))
-    g["match"] = bool(g["match"])
-    g["lut"] = Path(str(g["lut"])).name if g.get("lut") else None
+        g[k] = num(k, -1.0, 1.0)
+    g["match"] = bool(src.get("match", True))
+    lut = src.get("lut")
+    g["lut"] = Path(lut).name if isinstance(lut, str) and lut.strip() else None
     return g
 
 
@@ -340,17 +346,16 @@ def export_cube(grade: dict | None, out_path: Path, *, lut_path: str | None = No
     g = dict(normalize_grade(grade), match=False)
     chain = grade_filters(g, lut_path=lut_path)
     out_path.parent.mkdir(parents=True, exist_ok=True)
-    png = out_path.with_suffix(".hald.png")
     vf = ",".join(["format=rgb24"] + chain + ["format=rgb24"]) if chain else "format=rgb24"
-    proc = subprocess.run([exe, "-y", "-hide_banner", "-loglevel", "error", "-f", "lavfi",
+    # Raw RGB straight from ffmpeg's stdout (no temp image file).
+    proc = subprocess.run([exe, "-hide_banner", "-loglevel", "error", "-f", "lavfi",
                            "-i", f"haldclutsrc={level}", "-frames:v", "1", "-vf", vf,
-                           "-pix_fmt", "rgb24", str(png)], capture_output=True, text=True, timeout=120)
-    if proc.returncode != 0:
-        raise RuntimeError(f"Could not make the LUT: {proc.stderr[-300:]}")
-    img = cv2.imread(str(png), cv2.IMREAD_UNCHANGED)
-    png.unlink(missing_ok=True)
-    rgb = cv2.cvtColor(img, cv2.COLOR_BGR2RGB).reshape(-1, 3).astype(np.float64) / 255.0
+                           "-f", "rawvideo", "-pix_fmt", "rgb24", "-"],
+                          capture_output=True, timeout=120)
     size = level * level
+    if proc.returncode != 0 or len(proc.stdout) < size ** 3 * 3:
+        raise RuntimeError(f"Could not make the LUT: {proc.stderr.decode('utf-8', 'replace')[-300:]}")
+    rgb = np.frombuffer(proc.stdout[: size ** 3 * 3], dtype=np.uint8).reshape(-1, 3).astype(np.float64) / 255.0
     lines = [f'TITLE "{title}"', f"LUT_3D_SIZE {size}", "DOMAIN_MIN 0.0 0.0 0.0",
              "DOMAIN_MAX 1.0 1.0 1.0"]
     # Hald order (red fastest, then green, then blue) is the .cube order.
@@ -374,6 +379,10 @@ def validate_cube(path: Path) -> int:
                 parts = s.split()
                 if len(parts) != 3:
                     raise ValueError("Bad LUT line")
+                try:
+                    [float(x) for x in parts]
+                except ValueError as exc:
+                    raise ValueError("Bad number in LUT") from exc
                 rows += 1
     if size < 2 or size > 128 or rows != size ** 3:
         raise ValueError("Not a valid 3D .cube LUT")
@@ -394,35 +403,33 @@ def preview_image(timeline, grade: dict | None, out_path: Path, *, lut_path: str
     stats = {c.id: clip_stats(c.source_path, (c.source_start + c.source_end) / 2) for c in clips}
     corr = match_corrections(stats) if g["match"] else {}
     rows = []
-    tmp = out_path.parent / (out_path.stem + "_tmp")
-    tmp.mkdir(parents=True, exist_ok=True)
-    try:
-        for i, c in enumerate(clips):
-            t = (c.source_start + c.source_end) / 2
-            pair = []
-            for kind, chain in (("before", []), ("after", grade_filters(g, lut_path=lut_path,
-                                                                        correction=corr.get(c.id)))):
-                p = tmp / f"{i}_{kind}.jpg"
-                vf = ",".join(["scale=480:-2"] + chain)
-                proc = subprocess.run([exe, "-y", "-hide_banner", "-loglevel", "error",
-                                       "-ss", f"{t:.3f}", "-i", c.source_path, "-frames:v", "1",
-                                       "-vf", vf, str(p)], capture_output=True, text=True, timeout=120)
-                if proc.returncode != 0:
-                    raise RuntimeError(f"Preview failed: {proc.stderr[-300:]}")
-                img = cv2.imread(str(p))
-                cv2.putText(img, kind.upper(), (10, 28), cv2.FONT_HERSHEY_SIMPLEX, 0.8,
-                            (0, 0, 0), 4, cv2.LINE_AA)
-                cv2.putText(img, kind.upper(), (10, 28), cv2.FONT_HERSHEY_SIMPLEX, 0.8,
-                            (255, 255, 255), 2, cv2.LINE_AA)
-                pair.append(img)
-            h = min(pair[0].shape[0], pair[1].shape[0])
-            rows.append(np.hstack([p[:h] for p in pair]))
-        width = min(r.shape[1] for r in rows)
-        sheet = np.vstack([r[:, :width] for r in rows])
-        out_path.parent.mkdir(parents=True, exist_ok=True)
-        cv2.imwrite(str(out_path), sheet, [cv2.IMWRITE_JPEG_QUALITY, 88])
-    finally:
-        shutil.rmtree(tmp, ignore_errors=True)
+    for i, c in enumerate(clips):
+        t = (c.source_start + c.source_end) / 2
+        pair = []
+        for kind, chain in (("before", []), ("after", grade_filters(g, lut_path=lut_path,
+                                                                    correction=corr.get(c.id)))):
+            vf = ",".join(["scale=480:-2"] + chain)
+            proc = subprocess.run([exe, "-hide_banner", "-loglevel", "error",
+                                   "-ss", f"{t:.3f}", "-i", c.source_path, "-frames:v", "1",
+                                   "-vf", vf, "-f", "image2pipe", "-c:v", "png", "-"],
+                                  capture_output=True, timeout=120)
+            img = cv2.imdecode(np.frombuffer(proc.stdout, np.uint8), cv2.IMREAD_COLOR) \
+                if proc.returncode == 0 and proc.stdout else None
+            if img is None:
+                raise RuntimeError("Preview failed: "
+                                   + proc.stderr.decode("utf-8", "replace")[-300:])
+            cv2.putText(img, kind.upper(), (10, 28), cv2.FONT_HERSHEY_SIMPLEX, 0.8,
+                        (0, 0, 0), 4, cv2.LINE_AA)
+            cv2.putText(img, kind.upper(), (10, 28), cv2.FONT_HERSHEY_SIMPLEX, 0.8,
+                        (255, 255, 255), 2, cv2.LINE_AA)
+            pair.append(img)
+        h = min(pair[0].shape[0], pair[1].shape[0])
+        rows.append(np.hstack([p[:h] for p in pair]))
+    width = min(r.shape[1] for r in rows)
+    sheet = np.vstack([r[:, :width] for r in rows])
+    out_path.parent.mkdir(parents=True, exist_ok=True)
+    if not uimwrite(str(out_path), sheet, [cv2.IMWRITE_JPEG_QUALITY, 88]):
+        raise RuntimeError("Could not save the preview image")
     return out_path
 
 
