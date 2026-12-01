@@ -1,12 +1,14 @@
 """Timeline routes."""
 from __future__ import annotations
 
+from pathlib import Path
 from typing import Any
 
 from fastapi import APIRouter, Depends, HTTPException
+from fastapi.responses import FileResponse
 from pydantic import BaseModel
 
-from backend.api.deps import get_project_context
+from backend.api.deps import get_container, get_project_context
 from backend.core import ProjectContext
 from backend.export import export_davinci_xml, export_srt
 from backend.planner import AIPlanner, PlanInput
@@ -65,23 +67,13 @@ def get_timeline(timeline_id: str,
 
 
 @router.post("/projects/{project_id}/timelines/{timeline_id}/export")
-def export_timeline(timeline_id: str, version: int = 1,
+def export_timeline(timeline_id: str, version: int | None = None,
                     ctx: ProjectContext = Depends(get_project_context)) -> dict[str, Any]:
     tl_dict = ctx.repo.get_timeline(timeline_id)
     if not tl_dict:
         raise HTTPException(status_code=404, detail="Timeline not found")
-    from backend.timeline.models import Timeline, TimelineClip
-    tl_json = tl_dict["timeline"] or {"clips": []}
-    clips = [TimelineClip(
-        id=c["id"], video_id=c["video_id"], filename=c.get("filename", ""),
-        source_path=c.get("source_path", ""), track=c["track"],
-        source_start=c["source_start"], source_end=c["source_end"],
-        timeline_start=c["timeline_start"], timeline_end=c["timeline_end"],
-        clip_type=c.get("clip_type", "video"), transition=c.get("transition", "hard_cut"),
-        label=c.get("label", "")) for c in tl_json.get("clips", [])]
-    timeline = Timeline(
-        id=tl_dict["id"], name=tl_dict["name"], fps=tl_dict.get("fps", 30),
-        clips=clips, subtitles=tl_json.get("subtitles", []))
+    from backend.timeline.models import Timeline
+    timeline = Timeline.from_record(tl_dict)
     result = export_davinci_xml(ctx, timeline, version=version)
     return result
 
@@ -98,3 +90,58 @@ def export_timeline_srt(timeline_id: str,
                         fps=tl_dict.get("fps", 30), subtitles=tl_json.get("subtitles", []))
     path = export_srt(ctx, timeline)
     return {"srt": path}
+
+
+# ---- Render (finished MP4) and CapCut pack -------------------------------
+class RenderRequest(BaseModel):
+    platform: str | None = None       # default: the timeline's platform
+    burn_subtitles: bool = True
+
+
+@router.post("/projects/{project_id}/timelines/{timeline_id}/render")
+def render_timeline(timeline_id: str, payload: RenderRequest,
+                    ctx: ProjectContext = Depends(get_project_context),
+                    container=Depends(get_container)) -> dict[str, Any]:
+    if not ctx.repo.get_timeline(timeline_id):
+        raise HTTPException(status_code=404, detail="Timeline not found")
+    job_id = ctx.repo.create_job(project_id=ctx.project_id, job_type="render", payload={
+        "timeline_id": timeline_id, "platform": payload.platform,
+        "burn_subtitles": payload.burn_subtitles})
+    container.worker.start_background()
+    return {"job_id": job_id, "status": "pending"}
+
+
+@router.post("/projects/{project_id}/timelines/{timeline_id}/capcut")
+def capcut_pack(timeline_id: str, ctx: ProjectContext = Depends(get_project_context),
+                container=Depends(get_container)) -> dict[str, Any]:
+    if not ctx.repo.get_timeline(timeline_id):
+        raise HTTPException(status_code=404, detail="Timeline not found")
+    job_id = ctx.repo.create_job(project_id=ctx.project_id, job_type="capcut",
+                                 payload={"timeline_id": timeline_id})
+    container.worker.start_background()
+    return {"job_id": job_id, "status": "pending"}
+
+
+@router.get("/projects/{project_id}/exports")
+def list_exports(ctx: ProjectContext = Depends(get_project_context)) -> list[dict[str, Any]]:
+    root = Path(ctx.exports_path)
+    files = []
+    if root.exists():
+        for f in root.rglob("*"):
+            if f.is_file() and not f.name.startswith(".") and "_work" not in f.parts:
+                st = f.stat()
+                files.append({"path": f.relative_to(root).as_posix(), "name": f.name,
+                              "folder": f.parent.relative_to(root).as_posix(),
+                              "size": st.st_size, "modified": st.st_mtime,
+                              "full_path": str(f)})
+    files.sort(key=lambda x: x["modified"], reverse=True)
+    return files
+
+
+@router.get("/projects/{project_id}/exports/download")
+def download_export(path: str, ctx: ProjectContext = Depends(get_project_context)):
+    root = Path(ctx.exports_path).resolve()
+    target = (root / path).resolve()
+    if root not in target.parents or not target.is_file():
+        raise HTTPException(status_code=404, detail="File not found")
+    return FileResponse(str(target), filename=target.name)

@@ -39,6 +39,13 @@ def create_app(container=None) -> FastAPI:
         container = AppContainer()
 
     app.state.container = container
+
+    @app.on_event("startup")
+    def _start_worker() -> None:
+        # Pending jobs (e.g. queued before a restart) run without user action.
+        worker = getattr(container, "worker", None)
+        if worker is not None and getattr(container, "autostart_worker", True):
+            worker.start_background()
     app.include_router(router, prefix="/api")
 
     @app.get("/health")

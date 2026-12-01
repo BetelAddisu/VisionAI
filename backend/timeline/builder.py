@@ -41,11 +41,15 @@ class TimelineBuilder:
             id=uuid.uuid4().hex,
             name=name or plan.title,
             fps=self.fps,
+            platform=plan.platform,
         )
         cursor = 0.0
         for section in plan.sections:
             section_start = cursor
             overlays = []
+            if section.clips:
+                note = "; ".join(section.instructions[:3])
+                timeline.markers.append({"start": cursor, "name": section.label, "note": note})
             for clip in section.clips:
                 video = self.ctx.repo.get_video(clip.video_id)
                 if not video:

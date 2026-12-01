@@ -28,7 +28,7 @@ from backend.planner.editing_rules import (
     detect_filler_phrases,
     pacing_for,
 )
-from backend.planner.platform_rules import profile_for
+from backend.planner.platform_rules import normalize_platform, profile_for
 from backend.planner.types import EditPlan, PlanClip, PlanSection
 from backend.search import SearchEngine, SearchFilters
 from backend.utils.video import parse_time_to_seconds
@@ -92,8 +92,11 @@ class AIPlanner:
             "project_id": self.ctx.project_id, "session_id": session_id,
             "action": "plan", "status": "start"})
 
-        target_seconds = self._target_seconds(plan_input)
+        plan_input.platform = normalize_platform(plan_input.platform)
         platform_profile = profile_for(plan_input.platform)
+        if not (plan_input.target_length or "").strip():
+            plan_input.target_length = platform_profile["default_length"]
+        target_seconds = min(self._target_seconds(plan_input), platform_profile["max_seconds"])
         sections = self._build_sections(plan_input, target_seconds)
         plan = EditPlan(
             title=self._title(plan_input),

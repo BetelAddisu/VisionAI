@@ -74,14 +74,32 @@ class JobWorker:
             count += 1
         return count
 
-    def start_background(self, project_id: str, poll_interval: float = 1.0) -> None:
+    def start_background(self, project_id: str | None = None,
+                         poll_interval: float = 1.0) -> None:
+        """Start the single background worker thread. It serves every project
+        (one heavy job at a time); ``project_id`` is accepted for backwards
+        compatibility and simply checked first."""
         if self._thread and self._thread.is_alive():
             return
+
+        def _project_ids() -> list[str]:
+            ids = [p["id"] for p in self.project_manager.list_projects() if p.get("id")]
+            if project_id and project_id in ids:
+                ids.remove(project_id)
+                ids.insert(0, project_id)
+            return ids
 
         def _loop() -> None:
             while not self._stop.is_set():
                 try:
-                    if not self.process_one(project_id):
+                    ran = False
+                    for pid in _project_ids():
+                        if self._stop.is_set():
+                            break
+                        if self.process_one(pid):
+                            ran = True
+                            break  # re-check from the top: keeps ordering fair
+                    if not ran:
                         time.sleep(poll_interval)
                 except Exception as exc:  # noqa: BLE001
                     log.error("worker loop error", extra={"error": str(exc)})

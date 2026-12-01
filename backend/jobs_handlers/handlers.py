@@ -41,3 +41,48 @@ def handle_plan(job: dict, ctx) -> None:
     )
     planner = AIPlanner(ctx)
     planner.create_plan(plan_input)
+
+
+def _load_timeline(ctx, timeline_id: str):
+    from backend.timeline.models import Timeline
+    record = ctx.repo.get_timeline(timeline_id)
+    if not record:
+        raise RuntimeError(f"Timeline not found: {timeline_id}")
+    return Timeline.from_record(record)
+
+
+def handle_render(job: dict, ctx) -> None:
+    """Render a timeline to a finished MP4 for a platform."""
+    from pathlib import Path
+
+    from backend.export.davinci import media_info_for, safe_name
+    from backend.export.render import render_mp4
+    from backend.planner.platform_rules import normalize_platform
+    payload = job.get("payload") or {}
+    timeline = _load_timeline(ctx, payload["timeline_id"])
+    platform = normalize_platform(payload.get("platform") or timeline.platform)
+    out_dir = Path(ctx.exports_path) / "video"
+    base = f"{safe_name(timeline.name)}_{platform}"
+    out = out_dir / f"{base}.mp4"
+    n = 2
+    while out.exists():
+        out = out_dir / f"{base}_{n}.mp4"
+        n += 1
+    render_mp4(timeline, out, media_info=media_info_for(ctx, timeline),
+               work_dir=Path(ctx.cache_path) / "render_work" / job["id"],
+               burn_subtitles=bool(payload.get("burn_subtitles", True)), platform=platform)
+    log.info("render job done", extra={"job_id": job["id"], "path": str(out)})
+
+
+def handle_capcut(job: dict, ctx) -> None:
+    """Write a CapCut-ready folder of trimmed clips + subtitles."""
+    from pathlib import Path
+
+    from backend.export.davinci import safe_name
+    from backend.export.render import export_capcut_pack
+    from backend.timeline.subtitles import to_srt
+    payload = job.get("payload") or {}
+    timeline = _load_timeline(ctx, payload["timeline_id"])
+    out = Path(ctx.exports_path) / "capcut" / f"{safe_name(timeline.name)}_{timeline.id[:8]}"
+    export_capcut_pack(timeline, out, srt_text=to_srt(timeline.subtitles) if timeline.subtitles else None)
+    log.info("capcut job done", extra={"job_id": job["id"], "path": str(out)})

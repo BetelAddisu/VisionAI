@@ -26,9 +26,12 @@ FILLER_WORDS = {
 TRANSITION_DISTRIBUTION = {"hard_cut": 0.80, "dissolve": 0.15, "special": 0.05}
 
 
-def pacing_for(platform: str, target_length: str) -> tuple[float, float]:
-    key = "short" if platform in ("tiktok", "shorts", "reels") or target_length == "short" else "long"
-    return PACING.get(key, PACING["default"])
+def pacing_for(platform: str, target_length: str = "") -> tuple[float, float]:
+    """Seconds between visual changes (min, max) for a platform."""
+    from backend.planner.platform_rules import normalize_platform, profile_for
+    if normalize_platform(platform) == "default" and target_length == "short":
+        return PACING["short"]
+    return tuple(profile_for(platform)["shot_change"])
 
 
 def detect_filler_phrases(text: str) -> list[str]:
