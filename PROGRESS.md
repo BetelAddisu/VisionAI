@@ -82,3 +82,67 @@ Resolve plugin if possible; wants an easy way to install (asked about .exe) and 
   CineD) say free Resolve 21.1 removed scripting entirely → a true Resolve plugin needs Studio.
 - Gemini API has a free tier with video/image understanding; exact free limits not confirmed.
 - Groq free tier offers Whisper large-v3; 25 MB file limit confirmed in Groq docs.
+
+## 2026-12-01 — M1–M5 built (Betel approved PRD 01 + creative freedom)
+
+Betel (stated): on Windows; will install free DaVinci Resolve; OK to send frames to Gemini;
+wants an offline option too; platforms YouTube, Instagram, TikTok (not Telegram); CapCut if
+possible; inspiration thumbnail -> own thumbnail; story -> edit + virality measure; a `.exe`.
+
+### Environment
+- Created personal cloud environment **VisionAI** (Betel approved) allowing Hugging Face hosts
+  (`huggingface.co`, `us.aws.cdn.hf.co`, xet hosts) so offline models can be tested here.
+
+### Built (see docs/prd/01–04 for details)
+- **M1 visual understanding**: `visual` stage, Gemini / offline CLIP providers, vision cache,
+  cloud->offline fallback, visual search, B-roll planning, story-beat planning, filler B-roll.
+- **M2**: Groq Whisper provider (chunked, fallback), MiniLM meaning-based text search,
+  auto re-embedding on model change.
+- **M3**: platform table (YouTube/Shorts/Reels/TikTok); MP4 render with burned subtitles and
+  B-roll overlays; Resolve XML with A1 audio, markers, frame size; CapCut pack; render/capcut
+  background jobs; exports list + safe download.
+- **M4**: story and edit virality estimates (rules + optional AI review, blended); thumbnails
+  from inspiration (offline style + optional Gemini), face-aware crops.
+- **UI**: Story & Virality, Thumbnails, Export & Render pages; keys + engine status in
+  Settings; search shows spoken/on-screen + keyframes; video page shows "What VisionAI sees".
+- **M5**: `backend/launcher.py`, `packaging/visionai.spec`, `packaging/smoke_test.py`,
+  `.github/workflows/windows-app.yml` (Windows tests, build, self-check, smoke test, zip).
+
+### Bugs found and fixed along the way (verified)
+- Local Whisper transcription crashed with new PyAV (`open() got an unexpected keyword argument
+  'metadata_errors'`) and the failure was hidden as "skipped" → audio passed as samples; real
+  failures now surface.
+- "Semantic" score mapped unrelated text to 50% → every transcript line matched weakly.
+- Background worker only served the first project it started for; jobs queued after a restart
+  never ran → one worker for all projects, started with the app.
+- pip installs OpenCV 5, which removed the face detector → pinned `opencv-python-headless<5`.
+- Server allowed any website to call it (CORS `*`) → removed (UI is same-origin).
+- Tests wrote into the repo's `data/` folder → test settings now isolate `data_dir`.
+- Export file names could contain characters invalid on Windows; exports overwrote `v1`.
+
+### Verified here (Linux cloud session)
+- 78 tests pass (`python -m pytest tests/ -q`).
+- Real run: espeak voice clip transcribed correctly by Whisper; B-roll made from real photos
+  found by CLIP search; story-driven plan → timeline → TikTok + YouTube MP4 renders checked
+  visually (B-roll overlay + burned subtitles); CapCut pack; XML; thumbnails checked visually.
+- UI driven in Chromium (Playwright): all new pages, no JavaScript errors.
+- PyInstaller build on Linux passes `--self-check` and the full smoke test from a clean data
+  folder (models downloaded fresh).
+
+### Decisions made by Claude (Betel asked to be told)
+1. Offline-first `auto` mode: cloud AI only when a key is set; every cloud feature falls back
+   to an offline model on quota/network errors.
+2. Default Gemini model alias `gemini-flash-latest` (configurable) — to verify with a real key.
+3. CapCut via rendered MP4 + "CapCut pack" (CapCut does not import other editors' projects).
+4. Subtitles drawn as images (Pillow) instead of ffmpeg's subtitle filter — avoids font and
+   path-escaping problems on Windows.
+5. Vertical renders centre-crop for now (smart reframing proposed next).
+6. Virality = explainable rule checks + optional AI review; no dataset needed yet.
+7. Windows app is one folder (not a single huge .exe): starts faster, fewer antivirus issues.
+   Data in `%LOCALAPPDATA%\VisionAI`.
+8. ffmpeg for Windows from gyan.dev "release essentials" (linked from ffmpeg.org).
+
+### Still unknown / needs Betel
+- DaVinci Resolve import of the XML (media linking, audio, markers, vertical frame size).
+- Real footage on the i3 laptop: analysis speed, Whisper "small" speed.
+- Gemini/Groq with real keys (model name, quotas). Free-tier limits change; verify at signup.

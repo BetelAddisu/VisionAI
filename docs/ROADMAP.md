@@ -1,52 +1,36 @@
 # VisionAI Roadmap
 
 Goal (Betel): a great video analyzer that understands all footage (including B-roll with no
-speech), edits, and gives feedback that helps videos perform on YouTube — using **free AI
-APIs** instead of heavy local models, and plugged into DaVinci Resolve where possible.
+speech), edits from a story, measures virality, makes thumbnails, and exports for YouTube,
+YouTube Shorts, Instagram Reels and TikTok — plus DaVinci Resolve and CapCut — using **free AI**
+(free APIs or offline models), packaged as a Windows `.exe`.
 
-Each milestone gets a short PRD in `docs/prd/`, is approved before building, ships as one PR,
-and is tested by Betel before merge.
+Each milestone has a PRD in `docs/prd/`. Betel approved PRD 01 and the overall direction on
+1 Dec 2026 and gave creative freedom for the rest ("let me know your decisions").
 
-| # | Milestone | Status |
-|---|---|---|
-| M0 | First run, bug fixes, README, start scripts | **Done — awaiting Betel's test** |
-| M1 | Understand footage without speech (B-roll): free vision AI + visual search | PRD draft: [prd/01-visual-understanding.md](prd/01-visual-understanding.md) |
-| M2 | Free cloud speech-to-text (Groq Whisper) + real semantic search | Planned |
-| M3 | DaVinci Resolve: verified XML import, markers; in-Resolve script if Studio | Planned |
-| M4 | "Hit" feedback: pacing/hook/retention checks, titles, YouTube data | Planned |
-| M5 | Windows installer (`.exe`) built automatically on GitHub | Planned |
+| # | Milestone | PRD | Status |
+|---|---|---|---|
+| M0 | First run, bug fixes, README, start scripts | — | Done (29 Nov) |
+| M1 | Understand footage without speech (B-roll) | [01](prd/01-visual-understanding.md) | Done (1 Dec) |
+| M2 | Free cloud speech (Groq) + meaning-based search | [01](prd/01-visual-understanding.md) §M2 | Done (1 Dec) |
+| M3 | Platforms + exports: MP4 render, Resolve XML (audio/markers), CapCut pack | [02](prd/02-platforms-and-exports.md) | Done (1 Dec) |
+| M4 | Story/edit virality estimate + thumbnails from inspiration | [03](prd/03-virality-and-thumbnails.md) | Done (1 Dec) |
+| M5 | Windows `.exe` built and tested on GitHub | [04](prd/04-windows-app.md) | Done — see PROGRESS for the latest build |
 
-## M0 — done (29 Nov 2026)
-- Fixed: target length like `15s`, `90 seconds`, `1:30` was ignored (always ~5 min).
-- Fixed: "no footage found" notes could leak between plans (shared list).
-- Fixed: timeline was always 30 fps; now uses the footage's own frame rate.
-- XML export: separate V1/V2 tracks, correct 29.97/23.976 flags, each file described once.
-- Added README, `start-windows.bat`, `start.sh`. 55 tests pass.
+## Needs Betel (cannot be done from a cloud session)
+1. Run the Windows app on your PC with real footage; report anything odd.
+2. DaVinci Resolve (free): *File → Import → Timeline* with an exported XML — does it link the
+   media, sound and markers?
+3. Paste free Gemini + Groq keys in Settings and press *Test*.
+4. Try a real TikTok/Reels render and a CapCut pack.
 
-## M2 — free cloud speech + semantic search (outline)
-- Speech provider `groq` (Whisper large-v3, free tier; files ≤ 25 MB on free tier, so audio is
-  compressed/split into chunks). Local Whisper stays as offline fallback.
-- Replace word-hashing embeddings with real semantic embeddings (free API or a small local
-  model) so "car" finds "vehicle".
-
-## M3 — DaVinci Resolve (outline)
-- Betel imports an exported XML into Resolve and reports what happens (cannot be done in the cloud).
-- Add timeline markers (section names, "unresolved" notes) and subtitles.
-- **Conflict:** Resolve's scripting / plugin system (Workflow Integrations) is **Studio-only**
-  (paid, ~$295), and reports say the free edition removed scripting entirely in v21.1.
-  With free Resolve, the integration stays file-based (XML/SRT import). With Studio, a script
-  inside Resolve (Workspace → Scripts) could build the timeline and markers directly.
-
-## M4 — "hit" feedback (outline)
-- Check the edit against what keeps viewers watching: hook in first seconds, cut rhythm,
-  silence/dead air, length per platform. Report with timestamps.
-- Free LLM (Gemini/Groq) suggests titles, hooks, thumbnail ideas, chapters.
-- YouTube Data API (free daily quota) for metadata of top videos in your niche (titles,
-  lengths, views) — metadata only; downloading other creators' videos is against YouTube's terms.
-- After publishing: YouTube Analytics API (your own channel, sign-in) for retention curves →
-  "viewers left at 0:42, here is what happened at that moment".
-- Honest limit: no tool can guarantee a #1 hit; this gives evidence-based suggestions.
-
-## M5 — installer (outline)
-- GitHub Actions builds a Windows `.exe` (PyInstaller, ffmpeg bundled) on each release.
-- Without a paid code-signing certificate, Windows SmartScreen will show a warning on first run.
+## Next (proposed, not started)
+- **Smart vertical reframing**: follow faces/subjects when cropping 16:9 to 9:16.
+- **Music & beat sync**: cut on the beat of a chosen track; auto-ducking.
+- **Text overlays / animated captions** (word-by-word highlight, TikTok style).
+- **Learning from results**: after publishing, read your own YouTube retention data
+  (YouTube Analytics API, free, sign-in) and show "viewers left at 0:42 — here is what was on
+  screen". Optional: calibrate the virality score with a public YouTube trending dataset
+  (< 500 MB) — Betel offered to provide one.
+- **Resolve Studio script** (only if Betel gets Studio): build the timeline inside Resolve.
+- Code signing for the `.exe` (costs money — after the grant).

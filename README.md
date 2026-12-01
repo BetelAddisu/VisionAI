@@ -1,113 +1,138 @@
 # VisionAI
 
-An AI assistant for video editing. Point it at a folder of footage; it analyzes every clip,
-lets you search your footage, plans an edit from a short brief, and exports a timeline that
-you open in **DaVinci Resolve** to finish the edit.
+An AI assistant for making videos. Point it at a folder of footage and it:
 
-> **Status (29 Nov 2026): early / working prototype.** The whole workflow runs end to end,
-> but clip search currently only works on **spoken words** (transcripts). Footage without
-> speech (B-roll, music, nature shots) is not found yet — that is the next milestone.
-> See [docs/ROADMAP.md](docs/ROADMAP.md) and [PROGRESS.md](PROGRESS.md).
+- **understands every clip** — what is said (speech-to-text) *and* what is on screen
+  (B-roll without any speech), so you can search your footage by meaning;
+- **scores your idea** before you film or edit — hook, curiosity, emotion, clarity, payoff
+  and length for the platform — and suggests better hooks, titles and hashtags;
+- **plans and builds the edit** from a short brief or from your story, beat by beat, using
+  only real clips (talking clips on the main track, B-roll cut-aways on top);
+- **exports** a finished MP4 for **TikTok, Instagram Reels, YouTube Shorts or YouTube**,
+  a **DaVinci Resolve** timeline, a **CapCut** clip pack and subtitles;
+- **makes thumbnails** from your best frames, in the style of an inspiration thumbnail.
+
+It runs on your own computer. AI works offline out of the box; free cloud AI (Google Gemini,
+Groq) can be switched on with a key for smarter results.
+
+> **Status (1 Dec 2026):** all features above are built and tested automatically (78 tests,
+> plus an end-to-end test of the Windows app on Windows). Still to be checked by a person:
+> importing the XML into DaVinci Resolve, and real footage on the target laptop.
+> History: [PROGRESS.md](PROGRESS.md) · Plan: [docs/ROADMAP.md](docs/ROADMAP.md)
 
 ---
 
-## What it is (and is not)
+## Install on Windows (no Python needed)
 
-- A **standalone program** that runs on your own computer. You use it in your web browser
-  at `http://localhost:12000`, but nothing is uploaded anywhere — the "website" is served by
-  your own machine.
-- **Not** a Resolve plugin (yet). It talks to Resolve by **exporting files** that Resolve
-  imports: a timeline (`.xml`) and subtitles (`.srt`). This works in the free version of Resolve.
-- No `.exe` installer yet — you start it with a start script (below). A real installer is planned.
+1. Open the repository's **Actions** tab on GitHub → **Windows app** → the newest green run →
+   download **VisionAI-windows** under *Artifacts* (you must be signed in to GitHub).
+   *(When a version is tagged, it is also attached to a GitHub Release.)*
+2. Unzip it (right-click → *Extract All*).
+3. Open the `VisionAI` folder and double-click **VisionAI.exe**.
+   Windows may warn "Windows protected your PC" because the app is not signed yet →
+   **More info → Run anyway**.
+4. A black window opens and your browser shows VisionAI. Keep the black window open while
+   you work; close it to stop.
 
-## Install and run
+The first analysis downloads free offline AI models once (~640 MB: speech ~460 MB,
+image ~155 MB, text ~23 MB). Projects, exports and models live in
+`%LOCALAPPDATA%\VisionAI` (paste that into the Explorer address bar).
 
-You need two free programs first:
+### Run from source instead (Windows, macOS, Linux)
 
-| Program | Windows | macOS | Linux |
-|---|---|---|---|
-| Python 3.11 or newer | [python.org/downloads](https://www.python.org/downloads/) — tick **"Add python.exe to PATH"** | [python.org/downloads](https://www.python.org/downloads/) | `sudo apt install python3 python3-venv` |
-| ffmpeg (reads video) | in PowerShell: `winget install Gyan.FFmpeg` | `brew install ffmpeg` | `sudo apt install ffmpeg` |
-
-Then get the code: on the GitHub page click **Code → Download ZIP**, and unzip it
-(or `git clone` it if you use git).
-
-**Start it:**
-- **Windows:** double-click `start-windows.bat`.
-- **macOS / Linux:** in a terminal in the folder, run `./start.sh`.
-
-The first start sets everything up (a few minutes, needs internet). After that it starts in
-seconds and opens `http://localhost:12000` in your browser. Close the window (or press
-Ctrl+C) to stop it.
-
-The first time a video is analyzed with speech recognition on, the speech model
-(Whisper "small", about 0.5 GB) is downloaded once.
+Needs Python 3.11+ and ffmpeg (`winget install Gyan.FFmpeg` on Windows,
+`brew install ffmpeg` on macOS, `sudo apt install ffmpeg` on Linux).
+Download the code (**Code → Download ZIP**), unzip, then double-click
+`start-windows.bat` (Windows) or run `./start.sh` (macOS/Linux).
 
 ## How to use it
 
-1. **New project** → give it a name and the path of a folder with your videos.
-2. **Index** → VisionAI finds the videos, reads their details and makes thumbnails.
-3. **Analyze** (runs in the background, one video at a time):
-   scene detection → silence/loudness → speech-to-text → frame sampling → quality scores →
-   search index.
-4. **Search** your footage by text (e.g. "explaining the budget").
-5. **Plan** → write a brief, platform (YouTube, TikTok…) and length (e.g. `15s`, `8 minutes`,
-   `1:30`). VisionAI builds a story structure (hook, setup, problem, development,
-   resolution, conclusion, call to action) and fills each part with real clips from your
-   library. It never invents footage: parts with no matching clip are listed as "unresolved".
-6. **Timeline** → build it from the plan, then **Export**.
-7. In DaVinci Resolve: **File → Import → Timeline…** and choose the exported `.xml`.
-   Import the `.srt` for subtitles. Exports are in
-   `data/projects/<project-id>/exports/`.
+| Step | Page | What happens |
+|---|---|---|
+| 1 | **Projects** | New project → the folder with your videos. |
+| 2 | **Media** | *Index* finds the videos; analysis runs in the background: scenes → audio → speech-to-text → frames → quality → **visual descriptions** → search index. Open a video to see its transcript and "What VisionAI sees". |
+| 3 | **Story & Virality** | Paste your story/script, pick the platform, **Score my story**. Every weak point comes with a concrete fix. **Plan an edit from this story →** carries it to the planner. |
+| 4 | **Search** | e.g. "where I talk about pricing" or "sunset over the city". Results say whether they match what is *spoken* or what is *on screen*. |
+| 5 | **AI Planner** | Brief + optional story + platform + length (`30s`, `1:30`, `8 minutes`; blank = platform default). With a story, the edit follows it beat by beat. Missing footage is listed, never invented. |
+| 6 | **Timeline** | Build the timeline, see tracks (V1 main, V2 B-roll), **Check virality of this edit** (hook speed, pacing, length, captions, variety). |
+| 7 | **Export & Render** | **Render MP4** for any platform (1080×1920 vertical or 1920×1080, subtitles burned in), **DaVinci XML**, **CapCut pack**, **Subtitles (.srt)**; download files from "Your files". |
+| 8 | **Thumbnails** | Title (+ optional inspiration image) → 1-6 thumbnails from your best frames (faces, sharp, well lit), copying the inspiration's layout and colours. |
+| — | **Settings** | Paste free API keys; see which AI engine each feature uses right now. |
+
+**DaVinci Resolve (free or Studio):** *File → Import → Timeline…* → choose the `.xml`.
+The timeline has V1 (main), V2 (B-roll), A1 (sound of the main clips), section markers, and
+the platform's frame size. Import the `.srt` for subtitles.
+
+**CapCut:** CapCut can't import project files from other editors, so use either the
+rendered MP4 (simplest) or the **CapCut pack**: numbered, trimmed clips + `BROLL_at_…`
+cut-aways + `subtitles.srt` + `HOW_TO_USE_IN_CAPCUT.txt`.
+
+## AI engines (all free)
+
+| Feature | Offline (default, nothing leaves your PC) | With a free key |
+|---|---|---|
+| Speech-to-text | Whisper "small" (faster-whisper) | **Groq** Whisper large-v3 (faster, more accurate; falls back to offline) |
+| What's on screen | CLIP tags (setting, subject, shot, mood) | **Gemini** descriptions (much richer; falls back to offline) |
+| Visual search | CLIP image/text matching | — |
+| Meaning-based text search | MiniLM sentence model | — |
+| Story review, hooks, titles, hashtags | Rule-based checks | **Gemini** (or Groq) AI review |
+| Thumbnail style & frame choice | Colour/face analysis | **Gemini** reads the inspiration, picks frames |
+
+Get keys: Gemini → <https://aistudio.google.com/apikey> · Groq → <https://console.groq.com/keys>.
+Paste them in **Settings** (stored only in `data/secrets.json` on your computer, never shown
+again) — never in a chat. Free tiers have limits; VisionAI waits and retries, caches every
+answer so nothing is sent twice, and falls back to offline models when a limit is reached.
+With Gemini/Groq, frames/audio you analyze are sent to Google/Groq.
 
 ## Configuration
 
-Settings live in [`config/default.yaml`](config/default.yaml). To use your own settings,
-copy it, edit it, and set the environment variable `VISIONAI_CONFIG` to its path.
-
-| Feature | Setting | Options today |
-|---|---|---|
-| Speech-to-text | `models.speech.provider` | `local` (Whisper on your computer), `none` |
-| Image understanding | `models.vision.provider` | `none` only (not built yet) |
-| Search embeddings | `models.embeddings.provider` | `local` (simple word hashing), `none` |
-| AI text (planner refinement) | `models.llm.provider` | `none`, `openai-compatible` (any OpenAI-style API) |
-
-Free cloud AI providers (Gemini, Groq) are planned — see the roadmap.
+Defaults: [`config/default.yaml`](config/default.yaml). Override with your own YAML via the
+`VISIONAI_CONFIG` environment variable (the Windows app also reads
+`%LOCALAPPDATA%\VisionAI\config.yaml`). Main switches under `models:` — `speech`, `vision`,
+`visual_search`, `embeddings`, `llm` — each `auto` by default (cloud when a key is set,
+otherwise offline).
 
 ## Project layout
 
 ```
-backend/            Python server (FastAPI)
-  indexing/         find videos, metadata, hashes, thumbnails
-  pipeline/stages/  analysis steps (scenes, audio, transcription, frames, quality, embeddings)
-  ai/               swappable AI providers (speech, vision, embeddings, LLM)
-  search/           keyword + "semantic" search and ranking
-  planner/          turns a brief into an edit plan using real clips
-  timeline/         turns a plan into a timeline
-  export/           DaVinci XML, SRT, proxies
-  jobs/             background job queue
-  api/              web API (all routes under /api)
-frontend/static/    browser interface (plain HTML/CSS/JS, no build step)
-config/             default settings
-tests/              automated tests
-docs/               roadmap and plans (PRDs)
-00-…13-*.md         original design documents
+backend/
+  indexing/          find videos, metadata, hashes, thumbnails
+  pipeline/stages/   scenes, audio, transcription, frames, quality, visual, embeddings
+  ai/                providers: speech (Whisper/Groq), vision (Gemini/CLIP), embeddings
+                     (MiniLM), LLM (Gemini/Groq/OpenAI-compatible), clip_model, http
+  search/            spoken + on-screen search, ranking
+  planner/           brief/story -> edit plan; platform_rules (YouTube/Shorts/Reels/TikTok)
+  timeline/          plan -> timeline (V1/V2, markers, subtitles)
+  export/            DaVinci XML, SRT, MP4 render, CapCut pack, fonts
+  creative/          virality estimate, thumbnails
+  jobs/ jobs_handlers/ background jobs (index, analyze, render, capcut)
+  api/               web API (all routes under /api)
+  launcher.py        what VisionAI.exe runs
+frontend/static/     browser UI (plain HTML/CSS/JS, no build step)
+packaging/           PyInstaller recipe, end-to-end smoke test, START_HERE.txt
+.github/workflows/   Windows build + test
+docs/                roadmap and PRDs
+00-…13-*.md          original design documents
 ```
 
 ## For developers
 
 ```bash
 pip install -e ".[dev]"
-python -m pytest tests/ -q          # 55 tests
+python -m pytest tests/ -q
 python -m uvicorn backend.main:app --host 127.0.0.1 --port 12000
 ```
 
-Data is stored per project in a SQLite database under `data/` (never committed).
-Rules for AI coding sessions: [CLAUDE.md](CLAUDE.md). History: [PROGRESS.md](PROGRESS.md).
+Build the desktop app: `pip install pyinstaller && pyinstaller packaging/visionai.spec`,
+put ffmpeg/ffprobe in `dist/VisionAI/ffmpeg/`, then
+`python packaging/smoke_test.py dist/VisionAI/VisionAI(.exe)`.
+Rules for AI coding sessions: [CLAUDE.md](CLAUDE.md).
 
 ## Known limitations
 
-- Search finds only spoken words; no image understanding yet.
-- "Semantic" search is word matching for now ("car" does not find "vehicle").
-- The DaVinci XML has been checked by tests but **not yet imported into a real copy of Resolve**.
-- Windows start script is untested on a real Windows PC.
+- The DaVinci XML has not yet been imported into a real copy of Resolve (needs a person).
+- A true Resolve *plugin* needs paid Resolve Studio; the free version imports the XML.
+- Vertical renders centre-crop wide footage (smart reframing on faces is a next step).
+- Offline visual tags are basic; Gemini descriptions are much better.
+- The virality score is an estimate from known retention patterns, not a prediction.
+- The Windows app is not code-signed (SmartScreen warning on first run).

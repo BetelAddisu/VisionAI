@@ -19,6 +19,9 @@ log = get_logger("xml_export")
 def _file_url(path: str) -> str:
     # DaVinci accepts file:// URLs and also plain OS paths in <pathurl>.
     p = Path(path)
+    if not p.is_absolute():
+        # e.g. "/media/x.mp4" on Windows has no drive letter: anchor it.
+        p = p.resolve()
     return p.as_uri()
 
 

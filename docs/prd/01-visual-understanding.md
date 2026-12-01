@@ -1,6 +1,6 @@
 # PRD 01 — Understand footage without speech (B-roll)
 
-Status: **draft, awaiting Betel's approval**
+Status: **approved by Betel (1 Dec 2026) — built**
 
 ## Problem
 Search and the planner only use transcripts. Footage with no speech is never found, so plans
@@ -39,3 +39,25 @@ Local "clip" keeps everything on the computer.
   search finds a no-speech clip by its description, planner fills a B-roll slot.
 - Betel runs it with a real Gemini key on real B-roll and confirms the search results make sense.
 - All existing tests still pass.
+
+## What was built (1 Dec 2026)
+- `visual` pipeline stage: scenes split into <= 8 s windows, one keyframe each
+  (`backend/pipeline/stages/visual.py`, table `visual_segments`, `visual_fts`, `vision_cache`).
+- Providers (`backend/ai/vision/provider.py`): `gemini` (batches of 8 keyframes per request,
+  JSON answers), `local` (CLIP zero-shot tags, only confident tags become words), `auto`.
+  Cloud failure (quota/network) falls back to offline tags for the remaining keyframes.
+- Offline CLIP (`backend/ai/clip_model.py`, Xenova/clip-vit-base-patch32 quantized ONNX, ~155 MB,
+  downloaded once) for text -> image search. Verified on real photos: "a cup of coffee",
+  "cat", "a woman in a space suit" each find the right clip first.
+- Search merges spoken and on-screen results; planner uses visual results as main shots
+  (no-speech libraries) or as B-roll cut-aways on V2 over talking clips.
+- Story mode (added): when a story/script is given, sections follow its beats.
+- Keys: stored in `data/secrets.json` (or env vars), Settings page with Save/Test.
+
+## M2 (folded in): free cloud speech + meaning-based search
+- `groq` speech provider (Whisper large-v3, 10-min WAV chunks under the 25 MB free limit,
+  falls back to local Whisper). `auto` = Groq when a key is set.
+- Offline MiniLM sentence embeddings (~23 MB) replace word hashing ("car" finds "vehicle");
+  old embeddings are re-made automatically when the model changes.
+- Fixed: local Whisper crashed with newer PyAV (`metadata_errors`) — audio is now passed as
+  samples; real transcription verified end to end.
