@@ -119,6 +119,18 @@ def _sample_frames(path: str | Path, duration: float, count: int, out_dir: Path)
     return paths
 
 
+def _color_profile(frame_paths: list[str]) -> dict:
+    """Average colour character of the inspiration + the closest built-in look."""
+    from backend.creative.color import closest_look, frame_stats
+    stats = [frame_stats(img) for img in (cv2.imread(p) for p in frame_paths) if img is not None]
+    if not stats:
+        return {}
+    prof = {k: round(float(np.mean([s[k] for s in stats])), 3)
+            for k in ("brightness", "contrast", "saturation", "warmth")}
+    prof["look"] = closest_look(prof)
+    return prof
+
+
 def captions_likely(frame_paths: list[str]) -> bool:
     """Burned-in captions: bright, high-contrast text strokes in the lower
     part of many frames (and not just a bright sky)."""
@@ -187,6 +199,7 @@ def _analyze(tpl: dict, tmp: Path, video_path, youtube_url, gemini) -> dict:
         silent = sum(min(e, info["duration"]) - s for s, e in silences)
         loud = mean_volume_db(video_path) if info["has_audio"] else None
         frames = _sample_frames(video_path, info["duration"], 10, tmp)
+        tpl["color"] = _color_profile(frames)
         tpl.update({
             "duration": round(info["duration"], 1),
             "vertical": info["height"] > info["width"],
@@ -265,6 +278,9 @@ def summarize(tpl: dict) -> str:
         parts.append(f"sound/speech {float(tpl['speech_ratio']) * 100:.0f}% of the time")
     if tpl.get("energy"):
         parts.append(f"{tpl['energy']} energy")
+    if (tpl.get("color") or {}).get("look"):
+        from backend.creative.color import LOOKS
+        parts.append(f"colours: {LOOKS[tpl['color']['look']]['label'].lower()}")
     return ", ".join(parts)
 
 

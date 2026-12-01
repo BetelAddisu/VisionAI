@@ -2,6 +2,7 @@
 from fastapi import APIRouter
 
 from backend.api.routes import (
+    color,
     creative,
     jobs,
     planner,
@@ -21,3 +22,4 @@ router.include_router(planner.router, tags=["planner"])
 router.include_router(timeline.router, tags=["timeline"])
 router.include_router(settings_routes.router, tags=["settings"])
 router.include_router(creative.router, tags=["creative"])
+router.include_router(color.router, tags=["color"])

@@ -140,11 +140,31 @@ def main() -> int:
         kit = call("POST", f"/projects/{pid}/timelines/{tid}/publish-kit")
         assert kit["titles"], kit
 
+        step("colour grading: user LUT (Windows path escaping), grade, preview, LUT export")
+        cube = home / "Smoke Warm LUT.cube"
+        rows = ["LUT_3D_SIZE 2"] + [f"{min(1, r * 1.0 + 0.05):.3f} {g:.3f} {max(0, b - 0.05):.3f}"
+                                    for b in (0, 1) for g in (0, 1) for r in (0, 1)]
+        cube.write_text("\n".join(rows) + "\n", encoding="utf-8")
+        lut = multipart(f"/projects/{pid}/luts", {}, files={"lut": str(cube)})
+        assert lut["size"] == 2, lut
+        grade = {"look": "teal_orange", "intensity": 0.8, "warmth": 0.2, "match": True,
+                 "lut": lut["name"]}
+        call("PUT", f"/projects/{pid}/timelines/{tid}/grade", {"grade": grade})
+        req = urllib.request.Request(f"{BASE}/projects/{pid}/timelines/{tid}/color/preview",
+                                     data=json.dumps({"grade": grade}).encode(), method="POST",
+                                     headers={"Content-Type": "application/json"})
+        with urllib.request.urlopen(req, timeout=300) as r:
+            assert r.headers.get("content-type") == "image/jpeg" and len(r.read()) > 1000
+        rec = call("POST", f"/projects/{pid}/timelines/{tid}/color/recommend")
+        assert rec["recommended"]["look"], rec
+        out_lut = call("POST", f"/projects/{pid}/timelines/{tid}/color/lut", {"grade": grade})
+        assert Path(out_lut["lut"]).exists()
+
         step("render MP4 + CapCut pack + DaVinci XML + thumbnails")
         call("POST", f"/projects/{pid}/timelines/{tid}/render", {"burn_subtitles": True})
         call("POST", f"/projects/{pid}/timelines/{tid}/capcut")
         xml = call("POST", f"/projects/{pid}/timelines/{tid}/export")
-        assert Path(xml["xml"]).exists()
+        assert Path(xml["xml"]).exists() and xml.get("lut") and Path(xml["lut"]).exists(), xml
         jobs = wait_jobs(pid, 10)
         failed = [j for j in jobs if j["status"] != "completed"]
         assert not failed, f"export jobs failed: {failed}"

@@ -677,7 +677,9 @@
       view.append(h("div", { class: "card" },
         h("div", { class: "card-title" }, "Color & audio direction"),
         colorRec && colorRec.recommendation
-          ? h("div", { class: "mb-8" }, h("strong", {}, "Color: "), colorRec.recommendation)
+          ? h("div", { class: "mb-8" }, h("strong", {}, "Colour grade (applied by default, change it in Export & Render): "),
+              colorRec.recommendation,
+              ...(colorRec.reasons || []).map(r => h("div", { class: "help" }, "• " + r)))
           : null,
         musicRec
           ? h("div", {}, h("strong", {}, "Music: "),
@@ -851,11 +853,13 @@
                 musicSel.value = r.name; toast("Music added", "success"); } catch (e) { toast(e.message, "error"); }
             } })),
         ),
+        colorPanel(pid, t.id),
         h("div", { class: "btn-row" },
           h("button", { class: "btn btn-sm", onclick: async () => {
             try {
               await API.renderTimeline(pid, t.id, document.getElementById(selId).value,
-                document.getElementById(subId).checked, document.getElementById(musId).value);
+                document.getElementById(subId).checked, document.getElementById(musId).value,
+                readGrade(t.id));
               toast("Rendering started — it appears below when done", "success");
               watchJobs(pid);
             } catch (e) { toast(e.message, "error"); }
@@ -883,6 +887,90 @@
       h("div", { id: "exports-list" }, h("div", { class: "muted" }, "Loading…"))));
     loadExports(pid);
     watchJobs(pid);
+  }
+
+  // ---- COLOUR GRADING ----
+  const GRADE_SLIDERS = [["exposure", "Exposure"], ["contrast", "Contrast"],
+    ["saturation", "Saturation"], ["warmth", "Warmth (blue ↔ orange)"]];
+
+  function readGrade(tid) {
+    const el = (k) => document.getElementById(`cg-${k}-${tid}`);
+    if (!el("look")) return null;
+    const g = { look: el("look").value, intensity: parseFloat(el("intensity").value) / 100,
+      match: el("match").checked, lut: el("lut").value || null };
+    GRADE_SLIDERS.forEach(([k]) => { g[k] = parseFloat(el(k).value) / 100; });
+    return g;
+  }
+
+  function writeGrade(tid, g) {
+    const el = (k) => document.getElementById(`cg-${k}-${tid}`);
+    if (!el("look") || !g) return;
+    el("look").value = g.look || "none";
+    el("intensity").value = Math.round((g.intensity ?? 0.7) * 100);
+    GRADE_SLIDERS.forEach(([k]) => { el(k).value = Math.round((g[k] || 0) * 100); });
+    el("match").checked = g.match !== false;
+    el("lut").value = g.lut || "";
+  }
+
+  function colorPanel(pid, tid) {
+    const id = (k) => `cg-${k}-${tid}`;
+    const lookSel = h("select", { class: "select", id: id("look") });
+    const lutSel = h("select", { class: "select", id: id("lut") }, h("option", { value: "" }, "No LUT"));
+    const recBox = h("div", { class: "help mb-8" }, "Loading colour suggestion…");
+    const previewImg = h("img", { style: "width:100%;border-radius:6px;display:none;margin-top:10px", alt: "before and after" });
+    const slider = (k, label, min, max) => h("div", { class: "field" },
+      h("label", {}, label), h("input", { type: "range", min: String(min), max: String(max), value: "0", id: id(k), style: "width:100%" }));
+    const panel = h("details", { class: "mb-16" },
+      h("summary", { style: "cursor:pointer;font-weight:600;margin-bottom:10px" }, "Colour grading"),
+      recBox,
+      h("div", { class: "grid grid-3" },
+        h("div", { class: "field" }, h("label", {}, "Look"), lookSel),
+        slider("intensity", "Look strength", 0, 100),
+        h("div", { class: "field" }, h("label", {}, "Your LUT (.cube, optional)"), lutSel,
+          h("input", { type: "file", accept: ".cube", class: "help mt-8", onchange: async (ev) => {
+            const f = ev.target.files[0]; if (!f) return;
+            try { const r = await API.uploadLut(pid, f); lutSel.append(h("option", { value: r.name }, r.name));
+              lutSel.value = r.name; toast("LUT added", "success"); } catch (e) { toast(e.message, "error"); }
+          } })),
+        ...GRADE_SLIDERS.map(([k, label]) => slider(k, label, -100, 100)),
+        h("div", { class: "field" }, h("label", {}, "Match clips"),
+          h("label", { class: "checkbox" }, h("input", { type: "checkbox", id: id("match"), checked: true }),
+            "Even out brightness and colour between clips")),
+      ),
+      h("div", { class: "btn-row" },
+        h("button", { class: "btn btn-sm btn-secondary", onclick: async () => {
+          try { const r = await API.recommendGrade(pid, tid); writeGrade(tid, r.recommended);
+            recBox.textContent = `Suggested: ${r.description}. ` + (r.recommended.reasons || []).join(" ");
+            toast("Suggestion applied — press Preview", "success"); } catch (e) { toast(e.message, "error"); }
+        } }, "Suggest a grade"),
+        h("button", { class: "btn btn-sm btn-secondary", onclick: async () => {
+          try { toast("Making preview…", ""); previewImg.src = await API.previewGrade(pid, tid, readGrade(tid));
+            previewImg.style.display = "block"; } catch (e) { toast(e.message, "error"); }
+        } }, "Preview before / after"),
+        h("button", { class: "btn btn-sm btn-secondary", onclick: async () => {
+          try { const r = await API.setGrade(pid, tid, readGrade(tid)); toast(`Saved: ${r.description}`, "success"); }
+          catch (e) { toast(e.message, "error"); }
+        } }, "Save grade"),
+        h("button", { class: "btn btn-sm btn-ghost", onclick: async () => {
+          try { const r = await API.exportLut(pid, tid, readGrade(tid));
+            window.location.href = API.downloadUrl(pid, r.export_path); loadExports(pid);
+          } catch (e) { toast(e.message, "error"); }
+        } }, "Download LUT for Resolve / CapCut"),
+      ),
+      previewImg,
+    );
+    (async () => {
+      try {
+        const [looks, luts, cur] = await Promise.all([API.looks(), API.listLuts(pid), API.getGrade(pid, tid)]);
+        looks.forEach(l => lookSel.append(h("option", { value: l.id, title: l.about }, l.label)));
+        luts.forEach(n => lutSel.append(h("option", { value: n }, n)));
+        writeGrade(tid, cur.grade);
+        const rec = cur.recommended;
+        recBox.textContent = `Current: ${cur.description}.` +
+          (rec ? ` Suggested: ${(rec.reasons || []).join(" ")}` : " Press “Suggest a grade” for a recommendation.");
+      } catch (e) { recBox.textContent = e.message; }
+    })();
+    return panel;
   }
 
   async function loadExports(pid) {

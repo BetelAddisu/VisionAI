@@ -58,6 +58,12 @@ def export_timeline(timeline_id: str, version: int | None = None,
     from backend.timeline.models import Timeline
     timeline = Timeline.from_record(tl_dict)
     result = export_davinci_xml(ctx, timeline, version=version)
+    from backend.jobs_handlers.handlers import _write_grade_lut
+    try:
+        lut = _write_grade_lut(ctx, timeline, Path(result["xml"]).parent)
+    except RuntimeError:
+        lut = None
+    result["lut"] = str(lut) if lut else None
     return result
 
 
@@ -81,6 +87,7 @@ class RenderRequest(BaseModel):
     burn_subtitles: bool = True
     music: str | None = None           # a file uploaded via /music (your own track)
     music_volume: float = 0.25
+    grade: dict | None = None          # colour grade; saved on the timeline when given
 
 
 @router.post("/projects/{project_id}/timelines/{timeline_id}/render")
@@ -93,6 +100,9 @@ def render_timeline(timeline_id: str, payload: RenderRequest,
         "timeline_id": timeline_id, "platform": payload.platform,
         "burn_subtitles": payload.burn_subtitles, "music": payload.music,
         "music_volume": payload.music_volume})
+    if payload.grade is not None:
+        from backend.creative.color import normalize_grade
+        ctx.repo.update_timeline_hints(timeline_id, grade=normalize_grade(payload.grade))
     container.worker.start_background()
     return {"job_id": job_id, "status": "pending"}
 

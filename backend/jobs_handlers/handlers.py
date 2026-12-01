@@ -54,6 +54,25 @@ def _load_timeline(ctx, timeline_id: str):
     return Timeline.from_record(record)
 
 
+def _lut_for(ctx, grade):
+    from backend.api.routes.color import lut_path_for
+    return lut_path_for(ctx, grade)
+
+
+def _write_grade_lut(ctx, timeline, folder):
+    """Bake the timeline's grade into a .cube next to an export (Resolve / CapCut)."""
+    from pathlib import Path
+
+    from backend.creative.color import export_cube, is_identity, normalize_grade
+    from backend.export.davinci import safe_name
+    grade = normalize_grade(timeline.hints.get("grade"))
+    lut = _lut_for(ctx, grade)
+    if is_identity(dict(grade, match=False), lut):
+        return None
+    return export_cube(grade, Path(folder) / f"{safe_name(timeline.name, 40)}_grade.cube",
+                       lut_path=lut, title=f"VisionAI {grade['look']}")
+
+
 def handle_render(job: dict, ctx) -> None:
     """Render a timeline to a finished MP4 for a platform."""
     from pathlib import Path
@@ -80,7 +99,8 @@ def handle_render(job: dict, ctx) -> None:
     render_mp4(timeline, out, media_info=media_info_for(ctx, timeline),
                work_dir=Path(ctx.cache_path) / "render_work" / job["id"],
                burn_subtitles=bool(payload.get("burn_subtitles", True)), platform=platform,
-               music_path=music_path,
+               music_path=music_path, grade=timeline.hints.get("grade"),
+               lut_path=_lut_for(ctx, timeline.hints.get("grade")),
                music_volume=max(0.0, min(1.0, float(0.25 if payload.get("music_volume") is None
                                                     else payload["music_volume"]))))
     log.info("render job done", extra={"job_id": job["id"], "path": str(out)})
@@ -97,4 +117,7 @@ def handle_capcut(job: dict, ctx) -> None:
     timeline = _load_timeline(ctx, payload["timeline_id"])
     out = Path(ctx.exports_path) / "capcut" / f"{safe_name(timeline.name)}_{timeline.id[:8]}"
     export_capcut_pack(timeline, out, srt_text=to_srt(timeline.subtitles) if timeline.subtitles else None)
+    if _write_grade_lut(ctx, timeline, out):
+        with (out / "HOW_TO_USE_IN_CAPCUT.txt").open("a", encoding="utf-8") as f:
+            f.write("\nColour grade: select all clips > Adjust > LUT > import the *_grade.cube file.\n")
     log.info("capcut job done", extra={"job_id": job["id"], "path": str(out)})

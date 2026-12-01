@@ -134,6 +134,23 @@ def subtitle_image(text: str, path: Path, width: int, vertical: bool,
     return path
 
 
+def _grade_for_clips(timeline: Timeline, grade: dict | None, lut_path: str | None):
+    """Returns clip -> ',filter,filter' (colour grade incl. per-clip shot matching)."""
+    from backend.creative.color import (grade_filters, is_identity, match_corrections,
+                                        normalize_grade, timeline_stats)
+    if grade is None and not lut_path:
+        return lambda clip: ""
+    g = normalize_grade(grade)
+    if is_identity(g, lut_path):
+        return lambda clip: ""
+    corrections = match_corrections(timeline_stats(timeline)) if g["match"] else {}
+
+    def chain(clip) -> str:
+        filters = grade_filters(g, lut_path=lut_path, correction=corrections.get(clip.id))
+        return ("," + ",".join(filters)) if filters else ""
+    return chain
+
+
 def _focus_for(clip, media_info: dict[str, dict], vertical: bool) -> float | None:
     """Follow the face only when a wide shot goes into a vertical frame."""
     info = media_info.get(clip.video_id, {})
@@ -147,7 +164,8 @@ def _focus_for(clip, media_info: dict[str, dict], vertical: bool) -> float | Non
 def build_render_command(timeline: Timeline, output: Path, *, media_info: dict[str, dict],
                          work_dir: Path, burn_subtitles: bool = True,
                          platform: str | None = None, music_path: str | None = None,
-                         music_volume: float = 0.25) -> list[str]:
+                         music_volume: float = 0.25, grade: dict | None = None,
+                         lut_path: str | None = None, skip_main_grade: bool = False) -> list[str]:
     profile = profile_for(platform or timeline.platform)
     w, h = profile["width"], profile["height"]
     vertical = h > w
@@ -156,6 +174,7 @@ def build_render_command(timeline: Timeline, output: Path, *, media_info: dict[s
     main = timeline.clips_on("V1")
     if not main:
         raise ValueError("The timeline has no clips on the main track to render.")
+    color = _grade_for_clips(timeline, grade, lut_path)
     overlays = [c for c in timeline.clips if c.track != "V1" and c.track.startswith("V")]
 
     args: list[str] = [exe, "-y", "-hide_banner", "-loglevel", "error"]
@@ -168,7 +187,7 @@ def build_render_command(timeline: Timeline, output: Path, *, media_info: dict[s
         v = idx
         idx += 1
         focus = _focus_for(clip, media_info, vertical)
-        filters.append(f"[{v}:v]{_fit(w, h, focus)},fps={fps},trim=duration={dur:.3f},setpts=PTS-STARTPTS[v{v}]")
+        filters.append(f"[{v}:v]{_fit(w, h, focus)}{'' if skip_main_grade else color(clip)},fps={fps},trim=duration={dur:.3f},setpts=PTS-STARTPTS[v{v}]")
         if media_info.get(clip.video_id, {}).get("has_audio", True):
             filters.append(f"[{v}:a]aresample=48000,aformat=channel_layouts=stereo,"
                            f"atrim=duration={dur:.3f},asetpts=PTS-STARTPTS[a{v}]")
@@ -184,7 +203,7 @@ def build_render_command(timeline: Timeline, output: Path, *, media_info: dict[s
     for clip in overlays:
         dur = max(0.04, clip.source_end - clip.source_start)
         args += ["-ss", f"{clip.source_start:.3f}", "-t", f"{dur:.3f}", "-i", clip.source_path]
-        filters.append(f"[{idx}:v]{_fit(w, h, _focus_for(clip, media_info, vertical))},fps={fps},trim=duration={dur:.3f},"
+        filters.append(f"[{idx}:v]{_fit(w, h, _focus_for(clip, media_info, vertical))}{color(clip)},fps={fps},trim=duration={dur:.3f},"
                        f"setpts=PTS-STARTPTS+{clip.timeline_start:.3f}/TB[o{n}]")
         end = clip.timeline_start + dur
         filters.append(f"[{layer}][o{n}]overlay=0:0:enable='between(t,{clip.timeline_start:.3f},"
@@ -253,7 +272,8 @@ TWO_PASS_CLIPS = 40
 
 
 def _main_track_two_pass(timeline: Timeline, *, media_info: dict[str, dict], work_dir: Path,
-                         platform: str | None, timeout: int) -> tuple[Timeline, dict[str, dict]]:
+                         platform: str | None, timeout: int, grade: dict | None = None,
+                         lut_path: str | None = None) -> tuple[Timeline, dict[str, dict]]:
     """Long edits: cut every main clip to its own small file (one ffmpeg run each),
     join them, and return a timeline whose main track is that single file. Keeps
     the final command short (Windows limit) and never opens hundreds of inputs."""
@@ -263,6 +283,7 @@ def _main_track_two_pass(timeline: Timeline, *, media_info: dict[str, dict], wor
     w, h = profile["width"], profile["height"]
     fps = timeline.fps or 30.0
     vertical = h > w
+    color = _grade_for_clips(timeline, grade, lut_path)
     parts = work_dir / "parts"
     parts.mkdir(parents=True, exist_ok=True)
     names = []
@@ -274,7 +295,7 @@ def _main_track_two_pass(timeline: Timeline, *, media_info: dict[str, dict], wor
         has_audio = media_info.get(clip.video_id, {}).get("has_audio", True)
         if not has_audio:
             cmd += ["-f", "lavfi", "-t", f"{dur:.3f}", "-i", "anullsrc=r=48000:cl=stereo"]
-        cmd += ["-vf", f"{_fit(w, h, _focus_for(clip, media_info, vertical))},fps={fps}",
+        cmd += ["-vf", f"{_fit(w, h, _focus_for(clip, media_info, vertical))}{color(clip)},fps={fps}",
                 "-map", "0:v:0", "-map", "0:a:0" if has_audio else "1:a:0",
                 "-t", f"{dur:.3f}", "-c:v", "libx264", "-preset", "veryfast", "-crf", "18",
                 "-c:a", "aac", "-ar", "48000", "-ac", "2", "-b:a", "192k", str(out)]
@@ -305,16 +326,23 @@ def _main_track_two_pass(timeline: Timeline, *, media_info: dict[str, dict], wor
 def render_mp4(timeline: Timeline, output: Path, *, media_info: dict[str, dict],
                work_dir: Path, burn_subtitles: bool = True, platform: str | None = None,
                music_path: str | None = None, music_volume: float = 0.25,
+               grade: dict | None = None, lut_path: str | None = None,
                timeout: int = 4 * 3600) -> Path:
     work_dir.mkdir(parents=True, exist_ok=True)
     output.parent.mkdir(parents=True, exist_ok=True)
     if len(timeline.clips_on("V1")) > TWO_PASS_CLIPS:
         timeline, media_info = _main_track_two_pass(timeline, media_info=media_info,
                                                     work_dir=work_dir, platform=platform,
-                                                    timeout=timeout)
+                                                    timeout=timeout, grade=grade,
+                                                    lut_path=lut_path)
+        # The main track is graded already; B-roll overlays still get the grade.
+        main_done = True
+    else:
+        main_done = False
     cmd = build_render_command(timeline, output, media_info=media_info, work_dir=work_dir,
                                burn_subtitles=burn_subtitles, platform=platform,
-                               music_path=music_path, music_volume=music_volume)
+                               music_path=music_path, music_volume=music_volume,
+                               grade=grade, lut_path=lut_path, skip_main_grade=main_done)
     log.info("render start", extra={"action": "render", "status": "start",
                                     "timeline_id": timeline.id, "path": str(output)})
     proc = subprocess.run(cmd, capture_output=True, text=True, timeout=timeout)

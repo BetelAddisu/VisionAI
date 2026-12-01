@@ -397,10 +397,9 @@ class AIPlanner:
                     plan.recommendations.append(
                         f"Remove filler words ({', '.join(fillers[:3])}) in {clip.filename}")
 
-        plan.color_recommendation = {
-            "style": plan_input.style or "balanced",
-            "recommendation": "Increase contrast slightly; match temperature across clips",
-        }
+        plan.color_recommendation = self._recommend_color(plan, plan_input)
+        plan.hints["grade"] = {k: v for k, v in plan.color_recommendation.items()
+                               if k not in ("reasons", "source", "recommendation", "style")}
         plan.music_recommendation = {
             "music_style": "ambient" if plan_input.platform == "youtube" else "energetic",
             "energy": "medium",
@@ -411,6 +410,24 @@ class AIPlanner:
             f"{getattr(self, '_pace', None) or pacing_for(plan_input.platform, plan_input.target_length)}")
         plan.recommendations.append(
             f"Subtitle style: {platform_profile['subtitle_style']}")
+
+    def _recommend_color(self, plan: EditPlan, plan_input: PlanInput) -> dict:
+        """Colour grade suggestion from the chosen clips, story, style and platform."""
+        from backend.creative.color import clip_stats, describe, recommend_grade
+        stats = {}
+        for i, clip in enumerate(plan.all_clips()[:8]):
+            video = self.ctx.repo.get_video(clip.video_id)
+            if video:
+                try:
+                    stats[str(i)] = clip_stats(video["path"], (clip.source_start + clip.source_end) / 2)
+                except Exception:  # noqa: BLE001 - colour advice must never break planning
+                    stats[str(i)] = None
+        rec = recommend_grade(stats, platform=plan_input.platform,
+                              text=f"{plan_input.brief} {plan_input.script} {plan_input.style}",
+                              style=plan_input.template)
+        rec["recommendation"] = describe(rec)
+        rec["style"] = plan_input.style or (plan_input.template or {}).get("name", "auto")
+        return rec
 
     # ---- LLM refinement (optional) -------------------------------------
     def _refine_with_llm(self, plan: EditPlan, plan_input: PlanInput) -> None:

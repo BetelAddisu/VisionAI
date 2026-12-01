@@ -550,6 +550,17 @@ class Repository:
         )
         return tid
 
+    def update_timeline_hints(self, timeline_id: str, **hints) -> dict[str, Any] | None:
+        """Merge values into the timeline's stored hints (e.g. its colour grade)."""
+        record = self.get_timeline(timeline_id)
+        if not record:
+            return None
+        data = record.get("timeline") or {}
+        data.setdefault("hints", {}).update(hints)
+        self.db.execute("UPDATE timelines SET timeline_json = ? WHERE id = ?;",
+                        (json.dumps(data), timeline_id))
+        return data
+
     def get_timeline(self, timeline_id: str) -> dict[str, Any] | None:
         row = self.db.query_one("SELECT * FROM timelines WHERE id = ?;", (timeline_id,))
         if not row:

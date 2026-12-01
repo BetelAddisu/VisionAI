@@ -81,8 +81,8 @@ const API = (() => {
     keyframeUrl: (pid, sid) => `/api/projects/${pid}/visual/${sid}/keyframe`,
 
     // Render / CapCut / exports
-    renderTimeline: (pid, tid, platform, burn_subtitles, music) =>
-      req(`/projects/${pid}/timelines/${tid}/render`, { method: "POST", body: { platform, burn_subtitles, music: music || null } }),
+    renderTimeline: (pid, tid, platform, burn_subtitles, music, grade) =>
+      req(`/projects/${pid}/timelines/${tid}/render`, { method: "POST", body: { platform, burn_subtitles, music: music || null, grade: grade || null } }),
     capcutPack: (pid, tid) => req(`/projects/${pid}/timelines/${tid}/capcut`, { method: "POST" }),
     listExports: (pid) => req(`/projects/${pid}/exports`),
     downloadUrl: (pid, path) => `/api/projects/${pid}/exports/download?path=${encodeURIComponent(path)}`,
@@ -106,6 +106,27 @@ const API = (() => {
       if (!res.ok) throw new Error(data.detail || `HTTP ${res.status}`);
       return data;
     },
+
+    // Colour grading
+    looks: () => req("/color/looks"),
+    listLuts: (pid) => req(`/projects/${pid}/luts`),
+    uploadLut: async (pid, file) => {
+      const fd = new FormData(); fd.append("lut", file);
+      const res = await fetch(`/api/projects/${pid}/luts`, { method: "POST", body: fd });
+      const data = await res.json().catch(() => ({}));
+      if (!res.ok) throw new Error(data.detail || `HTTP ${res.status}`);
+      return data;
+    },
+    getGrade: (pid, tid) => req(`/projects/${pid}/timelines/${tid}/grade`),
+    setGrade: (pid, tid, grade) => req(`/projects/${pid}/timelines/${tid}/grade`, { method: "PUT", body: { grade } }),
+    recommendGrade: (pid, tid) => req(`/projects/${pid}/timelines/${tid}/color/recommend`, { method: "POST" }),
+    previewGrade: async (pid, tid, grade) => {
+      const res = await fetch(`/api/projects/${pid}/timelines/${tid}/color/preview`, {
+        method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ grade }) });
+      if (!res.ok) { const d = await res.json().catch(() => ({})); throw new Error(d.detail || `HTTP ${res.status}`); }
+      return URL.createObjectURL(await res.blob());
+    },
+    exportLut: (pid, tid, grade) => req(`/projects/${pid}/timelines/${tid}/color/lut`, { method: "POST", body: { grade } }),
 
     // Creative
     analyzeStory: (pid, body) => req(`/projects/${pid}/story/analyze`, { method: "POST", body }),
