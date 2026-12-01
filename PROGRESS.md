@@ -230,3 +230,29 @@ to bring in good ideas from the original step-by-step design documents.
 - Decision: YouTube (16:9) renders default to subtitles OFF (use the SRT on YouTube);
   vertical platforms default to ON. The checkbox can always change it.
 - 98 tests pass.
+
+## 2026-12-01 — M7 (PRD 06): colour grading
+
+Betel (stated): colour grading is integral — Betel chooses, and VisionAI recommends; then test
+everything thoroughly (Betel can't test now) and merge.
+
+### Built
+`backend/creative/color.py`, `backend/api/routes/color.py`, render/XML/CapCut integration,
+planner default grade, inspiration colour profile, UI "Colour grading" panel (Export & Render).
+
+### Verified (here)
+- All 10 looks produce valid ffmpeg filters at extreme slider values; contact sheet checked
+  visually; warm/cool/black-and-white measured in the right direction.
+- `.cube` export: identity LUT reproduces input within rounding (max error 0.0034); warm LUT
+  shifts grey warmer. Uploaded LUTs validated; a non-LUT file is rejected.
+- End to end via API: plan recommended "Warm" from "cozy coffee" brief → timeline default →
+  preview image → LUT upload → saved grade → render (measured warmer/darker) → CapCut pack
+  contains the LUT → XML export writes the LUT → LUT download.
+- Browser: colour panel loads, Suggest, choose Cinematic, Preview, Save, Render — no errors.
+- Found and fixed: (1) clip matching pulled everything to neutral grey (would wash out an
+  intended look) → now matches clips to each other; (2) LUT paths with an apostrophe
+  (e.g. a Windows user folder "Betel's") broke ffmpeg → proper two-level escaping, tested
+  with spaces, apostrophes, colons, brackets, commas, both inline and in filter scripts.
+- PyInstaller build + smoke test (now includes LUT upload, grade, preview, LUT export,
+  graded render) passed; Windows CI run below.
+- 115 tests pass.

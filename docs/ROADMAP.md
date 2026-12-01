@@ -16,6 +16,7 @@ Each milestone has a PRD in `docs/prd/`. Betel approved PRD 01 and the overall d
 | M3 | Platforms + exports: MP4 render, Resolve XML (audio/markers), CapCut pack | [02](prd/02-platforms-and-exports.md) | Done (1 Dec) |
 | M4 | Story/edit virality estimate + thumbnails from inspiration | [03](prd/03-virality-and-thumbnails.md) | Done (1 Dec) |
 | M5 | Windows `.exe` built and tested on GitHub | [04](prd/04-windows-app.md) | Done — see PROGRESS for the latest build |
+| M7 | Colour grading: looks, adjustments, user LUTs, clip matching, recommendation, preview, LUT export | [06](prd/06-color-grading.md) | Done (1 Dec) |
 | M6 | Video inspiration + director presets, auto Shorts, silence removal, face-following crop, key-word captions, music ducking, publishing kit | [05](prd/05-inspiration-and-creative-tools.md) | Done (1 Dec) |
 
 ## Needs Betel (cannot be done from a cloud session)
@@ -28,7 +29,7 @@ Each milestone has a PRD in `docs/prd/`. Betel approved PRD 01 and the overall d
 ## Next (proposed, not started)
 - **Beat sync**: cut on the beat of the chosen music track.
 - **Animated word-by-word captions** and on-screen hook text.
-- **Colour assistant / LUTs**, multi-camera sync, speaker identification (from the original plan).
+- Per-clip manual grades and masks/qualifiers; multi-camera sync, speaker identification.
 - **Learning from results**: after publishing, read your own YouTube retention data
   (YouTube Analytics API, free, sign-in) and show "viewers left at 0:42 — here is what was on
   screen". Optional: calibrate the virality score with a public YouTube trending dataset

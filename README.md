@@ -11,6 +11,10 @@ An AI assistant for making videos. Point it at a folder of footage and it:
 - **exports** a finished MP4 for **TikTok, Instagram Reels, YouTube Shorts or YouTube**,
   a **DaVinci Resolve** timeline, a **CapCut** clip pack and subtitles;
 - **makes thumbnails** from your best frames, in the style of an inspiration thumbnail;
+- **colour grades** your edit — pick a look (Cinematic, Warm, Film, Moody, Vibrant…), adjust
+  exposure/contrast/saturation/warmth, use your own `.cube` LUTs, match clips to each other —
+  or let it recommend a grade from your footage, story, style and inspiration; preview
+  before/after; export the grade as a LUT for DaVinci Resolve or CapCut;
 - **learns a style from an inspiration video** (a saved TikTok/Reel/Telegram/YouTube video, or
   a YouTube link) — cut rhythm, hook speed, length, captions, structure — and edits like it;
   or use a director preset (Fast TikTok, Cinematic, Documentary, Tech YouTube, Vlog, Podcast clip);
@@ -22,7 +26,7 @@ An AI assistant for making videos. Point it at a folder of footage and it:
 It runs on your own computer. AI works offline out of the box; free cloud AI (Google Gemini,
 Groq) can be switched on with a key for smarter results.
 
-> **Status (1 Dec 2026):** all features above are built and tested automatically (98 tests,
+> **Status (1 Dec 2026):** all features above are built and tested automatically (115 tests,
 > plus an end-to-end test of the Windows app on Windows). Still to be checked by a person:
 > importing the XML into DaVinci Resolve, and real footage on the target laptop.
 > History: [PROGRESS.md](PROGRESS.md) · Plan: [docs/ROADMAP.md](docs/ROADMAP.md)
@@ -64,6 +68,7 @@ Download the code (**Code → Download ZIP**), unzip, then double-click
 | 5 | **AI Planner** | Brief + optional story + platform + length (`30s`, `1:30`, `8 minutes`; blank = platform default) + **Edit style** (your inspirations or presets). With a story, the edit follows it beat by beat. Missing footage is listed, never invented. |
 | 6 | **Timeline** | Build the timeline, see tracks (V1 main, V2 B-roll), **Check virality of this edit** (hook speed, pacing, length, captions, variety), **Publishing kit** (titles, description, hashtags, YouTube chapters, pinned comment). |
 | 7 | **Export & Render** | **Render MP4** for any platform (1080×1920 vertical or 1920×1080, subtitles with a highlighted key word, optional background music), **DaVinci XML**, **CapCut pack**, **Subtitles (.srt)**; download files from "Your files". |
+| 7b | **Colour grading** (in Export & Render) | Open *Colour grading* on a timeline: **Suggest a grade**, change look/strength/sliders, add your LUT, **Preview before / after**, **Save grade**, **Download LUT for Resolve / CapCut**. Renders, the XML export and the CapCut pack all use the saved grade. |
 | 8 | **Thumbnails** | Title (+ optional inspiration image) → 1-6 thumbnails from your best frames (faces, sharp, well lit), copying the inspiration's layout and colours. |
 | — | **Settings** | Paste free API keys; see which AI engine each feature uses right now. |
 
