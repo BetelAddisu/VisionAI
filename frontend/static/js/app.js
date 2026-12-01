@@ -339,7 +339,7 @@
   async function doRunJobs(pid) {
     try {
       const r = await API.runJobs(pid);
-      toast(`Processed ${r.processed} job(s)`, "success");
+      toast(r.queued ? `${r.queued} job(s) queued — working in the background` : "No jobs waiting", "success");
       renderMedia();
     } catch (e) { toast(e.message, "error"); }
   }

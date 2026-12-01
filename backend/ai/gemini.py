@@ -48,6 +48,12 @@ def extract_json(text: str):
     return json.loads(text)
 
 
+# After a free-tier "quota used up" answer, skip Gemini for a while instead of
+# waiting through retries again for every video (key -> time when to retry).
+_QUOTA_COOLDOWN_SECONDS = 15 * 60
+_quota_blocked_until: dict[str, float] = {}
+
+
 class GeminiClient:
     def __init__(self, api_key: str, model: str = DEFAULT_MODEL, timeout: float = 120.0) -> None:
         self.api_key = api_key
@@ -63,6 +69,11 @@ class GeminiClient:
                  max_tokens: int = 4096, image_width: int = 512) -> str:
         if not self.api_key:
             raise ProviderUnavailable("No Gemini API key configured")
+        import time
+
+        from backend.ai.http import QuotaExceeded
+        if _quota_blocked_until.get(self.api_key, 0) > time.time():
+            raise QuotaExceeded("Gemini free-tier limit reached recently; using offline models for now")
         parts: list[dict] = []
         for i, img in enumerate(images or []):
             parts.append({"text": f"Image {i + 1}:"})
@@ -76,8 +87,12 @@ class GeminiClient:
             payload["generationConfig"]["responseMimeType"] = "application/json"
         if system:
             payload["systemInstruction"] = {"parts": [{"text": system}]}
-        data = post_json(f"{API_BASE}/{self.model}:generateContent", payload,
-                         {"x-goog-api-key": self.api_key}, timeout=self.timeout)
+        try:
+            data = post_json(f"{API_BASE}/{self.model}:generateContent", payload,
+                             {"x-goog-api-key": self.api_key}, timeout=self.timeout)
+        except QuotaExceeded:
+            _quota_blocked_until[self.api_key] = time.time() + _QUOTA_COOLDOWN_SECONDS
+            raise
         candidates = data.get("candidates") or []
         if not candidates:
             reason = (data.get("promptFeedback") or {}).get("blockReason", "no answer")

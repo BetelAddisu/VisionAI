@@ -121,7 +121,7 @@ possible; inspiration thumbnail -> own thumbnail; story -> edit + virality measu
 - Export file names could contain characters invalid on Windows; exports overwrote `v1`.
 
 ### Verified here (Linux cloud session)
-- 78 tests pass (`python -m pytest tests/ -q`).
+- 78 tests passed at this point (85 after the review fixes below).
 - Real run: espeak voice clip transcribed correctly by Whisper; B-roll made from real photos
   found by CLIP search; story-driven plan → timeline → TikTok + YouTube MP4 renders checked
   visually (B-roll overlay + burned subtitles); CapCut pack; XML; thumbnails checked visually.
@@ -146,3 +146,31 @@ possible; inspiration thumbnail -> own thumbnail; story -> edit + virality measu
 - DaVinci Resolve import of the XML (media linking, audio, markers, vertical frame size).
 - Real footage on the i3 laptop: analysis speed, Whisper "small" speed.
 - Gemini/Groq with real keys (model name, quotas). Free-tier limits change; verify at signup.
+
+### Windows build (GitHub Actions) — verified
+- Run on commit e2c39b3: Windows tests 78/78, PyInstaller build, `--self-check`, and the
+  end-to-end smoke test against the real VisionAI.exe all passed (bundled ffmpeg 9.1, gyan.dev).
+  Artifact `VisionAI-windows` ≈ 233 MB. First run failed (ffmpeg URL 404, then one
+  Windows-only path bug in the XML file URL) — both fixed.
+
+### Fresh-context review (separate agent, read only the diff) — 12 findings, all fixed
+1. Short sections kept the 3 s search padding and cut off the matched words → trims to the
+   real speech (`match_start/match_end` on search results).
+2. Neighbouring padded transcript hits overlapped → the same speech could play twice →
+   planner tracks used time ranges per video.
+3. Two heavy jobs could run at once / one job claimed twice → atomic claim, single job lock,
+   "Run analysis jobs" button now only wakes the background worker.
+4. Windows: deleting a project failed while the worker held its database open → close
+   connections from all threads; worker skips projects being deleted; deleting during a
+   running job returns a clear message.
+5. Jobs left "running" after closing the app stayed stuck → requeued on start.
+6. Burned subtitles silently dropped above 120 cues → all subtitles are now one image track.
+7. ffmpeg option detection failed for git/nightly builds → detected more robustly.
+8. Whole WAV loaded into memory for local Whisper → 15-minute chunks.
+9. DNS-rebinding protection → server only answers requests for 127.0.0.1/localhost
+   (extra hosts via `VISIONAI_ALLOWED_HOSTS`).
+10. Gemini answers numbered from 0 would shift descriptions → handled.
+11. After a free-tier quota error every video waited through retries → 15-min cooldown, then
+    offline models are used straight away.
+12. Very wide inspiration images crashed → clamped; image errors return a clear message.
+- 85 tests pass; real Whisper transcription re-verified with the chunked reader.

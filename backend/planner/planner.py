@@ -158,6 +158,7 @@ class AIPlanner:
         cursor = 0.0
         topic = self._search_topic(plan_input)
         self._used_segments: set[str] = set()
+        self._used_ranges: dict[str, list[tuple[float, float]]] = {}
         pace_min, pace_max = pacing_for(plan_input.platform, plan_input.target_length)
         min_len = 2.0 if target_seconds < 60 else 5.0
         story = self._story_beats(plan_input.script, target_seconds, pace_max)
@@ -234,13 +235,26 @@ class AIPlanner:
         filled = 0.0
 
         def take(r, max_len: float, purpose: str) -> float:
-            length = min(r.end_time - r.start_time, max_len)
+            start, end = r.start_time, r.end_time
+            if r.match_start is not None and end - start > max_len:
+                # Too long for the slot: keep the matched words, not the padding.
+                start = max(start, r.match_start - 0.3)
+                end = max(start + 0.8, min(end, r.match_end + 0.3, start + max_len))
+            # Never reuse the same seconds of a video (padded ranges overlap).
+            for used_start, used_end in self._used_ranges.get(r.video_id, []):
+                if start < used_end and end > used_start:
+                    if start >= used_start:
+                        start = used_end
+                    else:
+                        end = min(end, used_start)
+            length = min(end - start, max_len)
             if length < 0.8:
                 return 0.0
             self._used_segments.add(r.segment_id)
+            self._used_ranges.setdefault(r.video_id, []).append((start, start + length))
             clips.append(PlanClip(
-                video_id=r.video_id, filename=r.filename, source_start=r.start_time,
-                source_end=r.start_time + length, purpose=purpose, score=r.score,
+                video_id=r.video_id, filename=r.filename, source_start=start,
+                source_end=start + length, purpose=purpose, score=r.score,
                 reason=r.reason))
             return length
 
@@ -268,7 +282,12 @@ class AIPlanner:
                              section_seconds - filled)
                 if length < 0.8:
                     continue
+                if any(seg["start_time"] < ue and seg["start_time"] + length > us
+                       for us, ue in self._used_ranges.get(seg["video_id"], [])):
+                    continue
                 self._used_segments.add(seg["id"])
+                self._used_ranges.setdefault(seg["video_id"], []).append(
+                    (seg["start_time"], seg["start_time"] + length))
                 clips.append(PlanClip(
                     video_id=seg["video_id"], filename=seg["filename"],
                     source_start=seg["start_time"], source_end=seg["start_time"] + length,

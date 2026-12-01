@@ -28,9 +28,13 @@ def cancel_job(job_id: str,
 @router.post("/projects/{project_id}/jobs/run")
 def run_pending_jobs(ctx: ProjectContext = Depends(get_project_context),
                      container=Depends(get_container)) -> dict:
-    """Drain pending jobs synchronously (useful for testing / headless)."""
-    count = container.worker.drain(ctx.project_id)
-    return {"processed": count}
+    """Make sure the background worker is processing queued jobs.
+
+    (It used to run jobs on the request thread, which could run two heavy
+    jobs at once next to the background worker.)"""
+    container.worker.start_background()
+    pending = len(ctx.repo.list_jobs(ctx.project_id, status="pending"))
+    return {"processed": 0, "queued": pending, "worker": "running"}
 
 
 @router.get("/projects/{project_id}/jobs/{job_id}")

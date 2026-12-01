@@ -423,6 +423,12 @@ class Repository:
             r["payload"] = json.loads(r["payload"] or "{}")
         return rows
 
+    def requeue_interrupted_jobs(self) -> int:
+        """Jobs left 'running' by a closed app go back to 'pending'."""
+        cur = self.db.execute(
+            "UPDATE jobs SET status = 'pending', started_at = NULL WHERE status = 'running';")
+        return cur.rowcount or 0
+
     def claim_next_job(self, project_id: str) -> dict[str, Any] | None:
         """Atomically claim the next pending job (single heavy worker)."""
         row = self.db.query_one(
@@ -432,10 +438,13 @@ class Repository:
         )
         if not row:
             return None
-        self.db.execute(
-            "UPDATE jobs SET status = 'running', started_at = ? WHERE id = ?;",
+        cur = self.db.execute(
+            "UPDATE jobs SET status = 'running', started_at = ? "
+            "WHERE id = ? AND status = 'pending';",
             (_now(), row["id"]),
         )
+        if cur.rowcount != 1:
+            return None  # another thread claimed it first
         d = dict(row)
         d["status"] = "running"
         d["started_at"] = _now()

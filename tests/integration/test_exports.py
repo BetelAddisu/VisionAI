@@ -123,3 +123,20 @@ def test_render_job_via_api(indexed_project, tmp_settings):
     assert client.get("/api/platforms").json()[1]["id"] == "youtube_shorts"
     keys = client.get("/api/settings/keys").json()
     assert set(keys) == {"gemini", "groq"}
+
+
+def test_many_burned_subtitles_are_visible(timeline, tmp_path):
+    """Long edits used to drop burned subtitles above 120 cues."""
+    import cv2
+    ctx, tl = timeline
+    tl.subtitles = [{"start": i * 0.0175, "end": (i + 1) * 0.0175, "text": "x"} for i in range(150)]
+    tl.subtitles += [{"start": 2.6, "end": 3.4, "text": "VISIBLE SUBTITLE"}]
+    out = render_mp4(tl, tmp_path / "subs.mp4", media_info=media_info_for(ctx, tl),
+                     work_dir=tmp_path / "w", platform="youtube")
+    frame_at = lambda t: (subprocess.run(  # noqa: E731
+        ["ffmpeg", "-loglevel", "error", "-y", "-ss", str(t), "-i", str(out), "-frames:v", "1",
+         str(tmp_path / f"f{t}.png")], check=True), cv2.imread(str(tmp_path / f"f{t}.png")))[1]
+    band = lambda img: img[int(img.shape[0] * 0.78):, :]  # noqa: E731
+    white_with = (band(frame_at(3.0)) > 240).all(axis=2).sum()
+    white_without = (band(frame_at(2.3)) > 240).all(axis=2).sum()
+    assert white_with > white_without + 500

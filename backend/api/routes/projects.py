@@ -56,6 +56,10 @@ def get_project(ctx: ProjectContext = Depends(get_project_context)) -> dict[str,
 @router.delete("/projects/{project_id}")
 def delete_project(project_id: str,
                    container=Depends(get_container)) -> dict:
+    from fastapi import HTTPException
+    if getattr(container.worker, "_running_project", None) == project_id:
+        raise HTTPException(status_code=409,
+                            detail="A job for this project is running. Try again when it finishes.")
     container.project_manager.delete_project(project_id)
     return {"deleted": True, "project_id": project_id}
 

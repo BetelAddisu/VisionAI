@@ -120,6 +120,8 @@ class SearchEngine:
                 segment_id=row["id"],
                 keyframe_path=row.get("keyframe_path") if is_visual else None,
                 broll_score=float(row.get("broll_score") or 0.0) if is_visual else 0.0,
+                match_start=None if is_visual else float(row["start_time"]),
+                match_end=None if is_visual else float(row["end_time"]),
             ))
 
         results.sort(key=lambda r: r.score, reverse=True)

@@ -23,9 +23,6 @@ from backend.timeline.models import Timeline
 
 log = get_logger("render")
 
-MAX_BURNED_SUBTITLES = 120
-
-
 def ffmpeg_bin() -> str:
     exe = shutil.which("ffmpeg")
     if not exe:
@@ -33,13 +30,32 @@ def ffmpeg_bin() -> str:
     return exe
 
 
-def _ffmpeg_major(exe: str) -> int:
+_FILTER_FILE_OPT: dict[str, list[str]] = {}
+
+
+def filter_file_option(exe: str) -> list[str]:
+    """How this ffmpeg reads a filter graph from a file: ``-/filter_complex``
+    (ffmpeg 7+) or ``-filter_complex_script`` (older). Detected from the
+    version number, or from ``ffmpeg -h full`` for git/nightly builds."""
+    if exe in _FILTER_FILE_OPT:
+        return _FILTER_FILE_OPT[exe]
+    option = ["-/filter_complex"]
     try:
         out = subprocess.run([exe, "-version"], capture_output=True, text=True, timeout=20).stdout
-        version = out.split()[2]
-        return int(version.split(".")[0].lstrip("n")) if version[0].isdigit() or version[0] == "n" else 7
+        version = (out.split() + ["", "", ""])[2].lstrip("n")
+        major = version.split(".")[0]
+        if major.isdigit() and len(major) <= 2:
+            option = ["-/filter_complex"] if int(major) >= 7 else ["-filter_complex_script"]
+        else:
+            help_text = subprocess.run([exe, "-hide_banner", "-h", "full"], capture_output=True,
+                                       text=True, timeout=30).stdout
+            # Prefer the modern syntax unless only the old option exists.
+            if "filter_complex_script" in help_text and "-/" not in help_text:
+                option = ["-filter_complex_script"]
     except Exception:  # noqa: BLE001
-        return 6
+        pass
+    _FILTER_FILE_OPT[exe] = option
+    return option
 
 
 def _fit(w: int, h: int) -> str:
@@ -48,8 +64,10 @@ def _fit(w: int, h: int) -> str:
             f"setsar=1,format=yuv420p")
 
 
-def subtitle_image(text: str, path: Path, width: int, vertical: bool) -> Path:
-    """Draw one subtitle as a transparent PNG: bold white text, black outline."""
+def subtitle_image(text: str, path: Path, width: int, vertical: bool,
+                   height: int | None = None) -> Path:
+    """Draw one subtitle as a transparent PNG: bold white text, black outline.
+    With ``height`` every image has the same size (needed for one subtitle track)."""
     from PIL import Image, ImageDraw
     size = int(width * (0.065 if vertical else 0.038))
     font = load_font(size)
@@ -59,10 +77,11 @@ def subtitle_image(text: str, path: Path, width: int, vertical: bool) -> Path:
     draw_probe = ImageDraw.Draw(Image.new("RGBA", (1, 1)))
     boxes = [draw_probe.textbbox((0, 0), ln, font=font, stroke_width=stroke) for ln in lines]
     line_h = max(b[3] - b[1] for b in boxes) + size // 5
-    img_h = line_h * len(lines) + size // 2
+    text_h = line_h * len(lines)
+    img_h = height or (text_h + size // 2)
     img = Image.new("RGBA", (width, img_h), (0, 0, 0, 0))
     draw = ImageDraw.Draw(img)
-    y = size // 4
+    y = max(0, (img_h - text_h) // 2) if height else size // 4
     for ln, box in zip(lines, boxes):
         x = (width - (box[2] - box[0])) // 2
         draw.text((x, y), ln, font=font, fill=(255, 255, 255, 255),
@@ -119,30 +138,43 @@ def build_render_command(timeline: Timeline, output: Path, *, media_info: dict[s
         idx += 1
         n += 1
 
-    subs = timeline.subtitles if burn_subtitles else []
-    if len(subs) > MAX_BURNED_SUBTITLES:
-        log.info("too many subtitles to burn in; use the SRT file instead",
-                 extra={"count": len(subs)})
-        subs = []
-    for i, sub in enumerate(subs):
-        start, end = float(sub["start"]), float(sub["end"])
-        png = subtitle_image(sub["text"], work_dir / f"sub_{i:04d}.png", w, vertical)
-        args += ["-loop", "1", "-t", f"{end - start:.3f}", "-i", str(png)]
-        y = f"H*{0.68 if vertical else 0.82}"
-        filters.append(f"[{idx}:v]format=rgba,setpts=PTS-STARTPTS+{start:.3f}/TB[s{i}]")
-        filters.append(f"[{layer}][s{i}]overlay=(W-w)/2:{y}:enable='between(t,{start:.3f},"
-                       f"{end:.3f})':eof_action=pass[t{i}]")
-        layer = f"t{i}"
+    subs = sorted(timeline.subtitles if burn_subtitles else [], key=lambda x: float(x["start"]))
+    if subs:
+        # All subtitles become ONE transparent image track (ffmpeg concat list),
+        # so any number of cues works and the command stays small.
+        from PIL import Image
+        band_h = int(h * (0.22 if vertical else 0.2))
+        blank = work_dir / "sub_blank.png"
+        Image.new("RGBA", (w, band_h), (0, 0, 0, 0)).save(blank)
+        lines = ["ffconcat version 1.0"]
+        t = 0.0
+        for i, sub in enumerate(subs):
+            start = max(float(sub["start"]), t)
+            end = min(float(sub["end"]), timeline.duration)
+            if end - start < 0.05:
+                continue
+            if start - t > 0.01:
+                lines += ["file 'sub_blank.png'", f"duration {start - t:.3f}"]
+            png = subtitle_image(sub["text"], work_dir / f"sub_{i:04d}.png", w, vertical, band_h)
+            lines += [f"file '{png.name}'", f"duration {end - start:.3f}"]
+            t = end
+        tail = max(0.1, timeline.duration - t)
+        # The concat demuxer needs the last file listed twice for its duration to count.
+        lines += ["file 'sub_blank.png'", f"duration {tail:.3f}", "file 'sub_blank.png'"]
+        concat = work_dir / "subtitles.ffconcat"
+        concat.write_text("\n".join(lines) + "\n", encoding="utf-8")
+        args += ["-f", "concat", "-safe", "0", "-i", str(concat)]
+        y = int(h * (0.62 if vertical else 0.78))
+        filters.append(f"[{idx}:v]format=rgba,fps={fps}[subs]")
+        filters.append(f"[{layer}][subs]overlay=0:{y}:eof_action=pass[subbed]")
+        layer = "subbed"
         idx += 1
 
     graph = ";\n".join(filters)
     script = work_dir / "filtergraph.txt"
     script.write_text(graph, encoding="utf-8")
     # Long edits make very long commands (Windows limit ~32k chars): use a file.
-    if _ffmpeg_major(exe) >= 7:
-        args += ["-/filter_complex", str(script)]
-    else:
-        args += ["-filter_complex_script", str(script)]
+    args += filter_file_option(exe) + [str(script)]
     args += ["-map", f"[{layer}]", "-map", "[aout]",
              "-c:v", "libx264", "-preset", "veryfast", "-crf", "21", "-r", f"{fps}",
              "-c:a", "aac", "-b:a", "160k", "-movflags", "+faststart",

@@ -30,6 +30,9 @@ class SearchResult:
     segment_id: str = ""                # transcript or visual segment id
     keyframe_path: str | None = None
     broll_score: float = 0.0
+    # The matched speech itself (without context padding), for trimming.
+    match_start: float | None = None
+    match_end: float | None = None
 
     def to_dict(self) -> dict:
         return {

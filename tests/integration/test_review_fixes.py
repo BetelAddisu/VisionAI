@@ -1,0 +1,104 @@
+"""Regression tests for issues found in the fresh-context review (1 Dec 2026)."""
+from __future__ import annotations
+
+import time
+
+import pytest
+
+from backend.ai.http import QuotaExceeded
+from backend.planner import AIPlanner, PlanInput
+from backend.search.types import SearchResult
+
+
+class FakeSearch:
+    """Two padded transcript hits whose padded ranges overlap (10-14 s, 14-18 s)."""
+
+    def __init__(self, video_id):
+        self.vid = video_id
+
+    def search(self, query, limit=20, **kw):
+        def hit(seg, s, e):
+            return SearchResult(video_id=self.vid, filename="talk.mp4", path="/x",
+                                start_time=s - 3, end_time=e + 3, score=0.9, reason="",
+                                segment_id=seg, match_start=s, match_end=e)
+        return [hit("a", 10, 14), hit("b", 14, 18)]
+
+
+def test_short_slot_keeps_matched_words_and_never_repeats(indexed_project, tmp_settings):
+    ctx = indexed_project
+    vid = ctx.repo.list_videos(ctx.project_id)[0]["id"]
+    planner = AIPlanner(ctx, settings=tmp_settings, search_engine=FakeSearch(vid))
+    planner._used_segments, planner._used_ranges = set(), {}
+    clips = planner._select_clips("q", section_seconds=2.5, pace_max=3)
+    assert clips[0].source_start >= 9.6, "a short slot must start at the spoken words"
+    more = planner._select_clips("q", section_seconds=20, pace_max=3)
+    ranges = sorted((c.source_start, c.source_end) for c in clips + more)
+    for (s1, e1), (s2, e2) in zip(ranges, ranges[1:]):
+        assert s2 >= e1 - 1e-6, f"overlapping (repeated) audio: {ranges}"
+
+
+def test_job_cannot_be_claimed_twice_and_interrupted_jobs_requeue(indexed_project):
+    repo = indexed_project.repo
+    pid = indexed_project.project_id
+    repo.create_job(project_id=pid, job_type="index")
+    claimed = []
+    while (job := repo.claim_next_job(pid)) is not None:
+        claimed.append(job["id"])
+    assert claimed and len(claimed) == len(set(claimed)), "a job was claimed twice"
+    assert repo.requeue_interrupted_jobs() == len(claimed)
+    assert all(repo.get_job(j)["status"] == "pending" for j in claimed)
+
+
+def test_delete_project_closes_worker_connections(project_manager, video_folder):
+    import threading
+    ctx = project_manager.create_project(name="Del", folder_path=str(video_folder))
+    t = threading.Thread(target=lambda: ctx.repo.list_videos(ctx.project_id))
+    t.start(); t.join()  # another thread now holds a connection
+    project_manager.delete_project(ctx.project_id)
+    assert not project_manager.project_dir(ctx.project_id).exists()
+
+
+def test_gemini_zero_based_indices(monkeypatch, tmp_path):
+    import cv2
+    import numpy as np
+    from backend.ai.gemini import GeminiClient
+    from backend.ai.vision.provider import GeminiVisionProvider
+    paths = []
+    for i in range(2):
+        p = tmp_path / f"{i}.jpg"
+        cv2.imwrite(str(p), np.zeros((8, 8, 3), np.uint8))
+        paths.append(str(p))
+    client = GeminiClient("k")
+    monkeypatch.setattr(client, "generate_json", lambda *a, **k: [
+        {"index": 0, "description": "first"}, {"index": 1, "description": "second"}])
+    out = GeminiVisionProvider(client).describe_frames(paths)
+    assert [d.description for d in out] == ["first", "second"]
+
+
+def test_gemini_quota_cooldown_skips_waiting(monkeypatch):
+    from backend.ai import gemini
+    calls = []
+
+    def boom(*a, **k):
+        calls.append(1)
+        raise QuotaExceeded("limit")
+    monkeypatch.setattr(gemini, "post_json", boom)
+    client = gemini.GeminiClient("cooldown-key")
+    with pytest.raises(QuotaExceeded):
+        client.generate("hi")
+    t = time.time()
+    with pytest.raises(QuotaExceeded):
+        client.generate("hi again")
+    assert len(calls) == 1 and time.time() - t < 1
+    gemini._quota_blocked_until.pop("cooldown-key", None)
+
+
+def test_rejects_foreign_host_header():
+    from fastapi.testclient import TestClient
+    from backend.api import create_app
+    from backend.app_container import AppContainer
+    container = AppContainer()
+    container.autostart_worker = False
+    client = TestClient(create_app(container=container))
+    assert client.get("/health").status_code == 200
+    assert client.get("/health", headers={"host": "evil.example.com"}).status_code == 400

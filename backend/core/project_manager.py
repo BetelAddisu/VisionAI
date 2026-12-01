@@ -33,13 +33,14 @@ class ProjectContext:
     repo: Repository
 
     def close(self) -> None:
-        self.db.close()
+        self.db.close_all()
 
 
 class ProjectManager:
     """Manages project lifecycle and per-project database instances."""
 
     def __init__(self, settings: Settings | None = None) -> None:
+        self.deleting: set[str] = set()
         self.settings = settings or get_settings()
         self.projects_path = self.settings.projects_path
         self.projects_path.mkdir(parents=True, exist_ok=True)
@@ -93,6 +94,8 @@ class ProjectManager:
         return ctx
 
     def open_project(self, project_id: str) -> ProjectContext:
+        if project_id in self.deleting:
+            raise FileNotFoundError(f"Project is being deleted: {project_id}")
         if project_id in self._open:
             return self._open[project_id]
         pdir = self.project_dir(project_id)
@@ -140,12 +143,16 @@ class ProjectManager:
         return projects
 
     def delete_project(self, project_id: str) -> None:
-        self.close_project(project_id)
-        pdir = self.project_dir(project_id)
-        if pdir.exists():
-            shutil.rmtree(pdir)
-            log.info("project deleted", extra={
-                "action": "delete_project", "status": "done", "project_id": project_id})
+        self.deleting.add(project_id)  # the background worker skips it
+        try:
+            self.close_project(project_id)
+            pdir = self.project_dir(project_id)
+            if pdir.exists():
+                shutil.rmtree(pdir)
+        finally:
+            self.deleting.discard(project_id)
+        log.info("project deleted", extra={
+            "action": "delete_project", "status": "done", "project_id": project_id})
 
     def _write_project_json(self, project_id: str, name: str, folder_path: str) -> None:
         payload = {"id": project_id, "name": name, "folder_path": folder_path}

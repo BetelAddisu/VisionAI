@@ -25,6 +25,15 @@ def create_app(container=None) -> FastAPI:
         version=settings.app.version,
         description="Local-first AI video post-production assistant.",
     )
+    # Only answer requests addressed to this computer by name (blocks "DNS
+    # rebinding" pages that pretend to be localhost). Add hosts (e.g. a LAN IP)
+    # with VISIONAI_ALLOWED_HOSTS=host1,host2.
+    import os
+
+    from starlette.middleware.trustedhost import TrustedHostMiddleware
+    extra = [h.strip() for h in os.environ.get("VISIONAI_ALLOWED_HOSTS", "").split(",") if h.strip()]
+    app.add_middleware(TrustedHostMiddleware,
+                       allowed_hosts=["127.0.0.1", "localhost", "testserver", *extra])
     # No CORS: the UI is served from this same server. Allowing other origins
     # would let any website you visit read your files/keys via localhost.
 

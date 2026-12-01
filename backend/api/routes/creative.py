@@ -81,6 +81,8 @@ def make_thumbnails(title: str = Form(""), text: str = Form(""), platform: str =
                                      count=max(1, min(count, 6)), gemini=gemini_client())
     except (RuntimeError, ValueError) as exc:
         raise HTTPException(status_code=400, detail=str(exc)) from exc
+    except Exception as exc:  # noqa: BLE001 - e.g. OpenCV errors on odd images
+        raise HTTPException(status_code=400, detail=f"Could not use that image: {exc}") from exc
     root = Path(ctx.exports_path)
     for t in result["thumbnails"]:
         t["export_path"] = Path(t["path"]).relative_to(root).as_posix()

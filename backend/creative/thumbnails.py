@@ -69,7 +69,7 @@ def analyze_inspo(path: str | Path, gemini=None) -> dict:
     img = cv2.imread(str(path))
     if img is None:
         raise ValueError("Could not read the inspiration image")
-    small = cv2.resize(img, (160, int(160 * img.shape[0] / img.shape[1])))
+    small = cv2.resize(img, (160, max(8, int(160 * img.shape[0] / img.shape[1]))))
     hsv = cv2.cvtColor(small, cv2.COLOR_BGR2HSV)
     pixels = small.reshape(-1, 3).astype(np.float32)
     k = 4

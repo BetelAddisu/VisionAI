@@ -74,11 +74,13 @@ class GeminiVisionProvider(VisionProvider):
                                              temperature=0.1)
             if isinstance(data, dict):
                 data = data.get("items") or data.get("images") or [data]
-            by_index = {}
-            for pos, item in enumerate(data if isinstance(data, list) else []):
-                if isinstance(item, dict):
-                    idx = item.get("index", pos + 1)
-                    by_index[int(idx) if str(idx).isdigit() else pos + 1] = item
+            items = [x for x in (data if isinstance(data, list) else []) if isinstance(x, dict)]
+            indices = [int(x["index"]) if str(x.get("index", "")).isdigit() else None for x in items]
+            if None in indices or len(set(indices)) != len(indices):
+                indices = list(range(1, len(items) + 1))   # trust the order instead
+            elif sorted(indices) == list(range(len(items))):
+                indices = [i + 1 for i in indices]           # model counted from 0
+            by_index = dict(zip(indices, items))
             for j in range(len(batch)):
                 out.append(_from_dict(by_index.get(j + 1, {}), self.model_version))
         return out

@@ -68,24 +68,55 @@ class LocalWhisperProvider(SpeechProvider):
         try:
             # Pass decoded samples instead of a path: faster-whisper's own file
             # decoder breaks with newer PyAV versions ("metadata_errors").
-            audio = load_wav_16k(audio_path)
-            segments_iter, info = model.transcribe(
-                audio if audio is not None else audio_path, beam_size=5, vad_filter=True)
-            language = info.language if hasattr(info, "language") else ""
+            # Long recordings are processed in 15-minute pieces to keep memory low.
             segments: list[TranscriptSegment] = []
-            for seg in segments_iter:
-                text = (seg.text or "").strip()
-                if not text:
-                    continue
-                segments.append(TranscriptSegment(
-                    start=float(seg.start), end=float(seg.end),
-                    text=text, confidence=float(getattr(seg, "avg_logprob", 0)),
-                    language=language,
-                ))
+            chunks = iter_wav_16k(audio_path)
+            if chunks is None:
+                chunks = [(0.0, audio_path)]
+            for offset, audio in chunks:
+                segments_iter, info = model.transcribe(audio, beam_size=5, vad_filter=True)
+                language = info.language if hasattr(info, "language") else ""
+                for seg in segments_iter:
+                    text = (seg.text or "").strip()
+                    if not text:
+                        continue
+                    segments.append(TranscriptSegment(
+                        start=float(seg.start) + offset, end=float(seg.end) + offset,
+                        text=text, confidence=float(getattr(seg, "avg_logprob", 0)),
+                        language=language,
+                    ))
             return segments
         except Exception as exc:  # noqa: BLE001
             # A real failure: surface it (retry / failed), never hide it as "skipped".
             raise RuntimeError(f"transcription failed: {exc}") from exc
+
+
+def iter_wav_16k(path: str, chunk_seconds: int = 900):
+    """Yield (offset_seconds, float32 samples) pieces of a 16 kHz mono 16-bit
+    WAV. Returns None for any other format."""
+    import wave
+
+    import numpy as np
+    try:
+        w = wave.open(str(path), "rb")
+    except (wave.Error, EOFError, OSError):
+        return None
+    if w.getframerate() != 16000 or w.getnchannels() != 1 or w.getsampwidth() != 2:
+        w.close()
+        return None
+
+    def _gen():
+        try:
+            offset = 0
+            while True:
+                data = w.readframes(16000 * chunk_seconds)
+                if not data:
+                    break
+                yield offset / 16000.0, np.frombuffer(data, dtype=np.int16).astype(np.float32) / 32768.0
+                offset += len(data) // 2
+        finally:
+            w.close()
+    return _gen()
 
 
 def load_wav_16k(path: str):
