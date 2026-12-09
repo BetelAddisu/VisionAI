@@ -148,6 +148,9 @@ def handle_publish(job: dict, ctx) -> None:
     except PlatformError as exc:
         record(ctx, req, None, error=str(exc), job_id=job["id"])
         raise RuntimeError(str(exc)) from exc
+    except Exception as exc:  # noqa: BLE001 - always leave a history entry
+        record(ctx, req, None, error=f"Unexpected error: {exc}", job_id=job["id"])
+        raise
     record(ctx, req, result, job_id=job["id"])
     log.info("publish job done", extra={"job_id": job["id"], "destination": req.destination,
                                          "status": result.status})

@@ -296,3 +296,6 @@ profiles have no posting API, so assisted posting (caption copied + upload page 
 safe defaults (YouTube Private, TikTok Drafts, Facebook Draft); clear messages when a platform
 keeps a post private because the app isn't audited yet. 131 tests pass; packaged smoke test
 includes posting status + a polite failure for a not-connected account.
+- Fresh-context review of posting: 10 findings, all fixed (details in PRD 07 "What was built").
+  Most important: an interrupted upload is never repeated automatically (it could post twice);
+  wording corrected — YouTube *locks* uploads from unaudited projects to Private. 137 tests pass.

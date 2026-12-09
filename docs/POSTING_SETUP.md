@@ -30,8 +30,9 @@ run on port 12000 when you connect (it does unless another copy is already runni
 5. Copy **Client ID** and **Client secret** into VisionAI → Save keys → **Connect** → sign in and allow.
 
 What to expect:
-- Until Google audits your project (free "API Services audit"), uploads are **private**; VisionAI
-  tells you, and you click **Public** in YouTube Studio.
+- Until your Google project passes Google's free **API audit** (YouTube API Services audit and
+  quota extension form), YouTube **locks** uploads made through it to **Private** — you can watch
+  and share them privately, but not switch them to Public. After the audit, uploads can be public.
 - While the app is in **Testing**, Google asks you to sign in again about every 7 days.
 - Custom thumbnails need a verified YouTube channel (phone verification in YouTube).
 - Daily quota is limited (default 10,000 units; an upload uses a large part — see the
@@ -45,14 +46,19 @@ Personal profiles can't be posted to by any app: VisionAI uses assisted posting 
 
 1. Open **developers.facebook.com** → **My Apps → Create app** → choose the use case for
    managing Pages / Instagram content (Business type).
-2. Add **Facebook Login for Business** (or Facebook Login) → **Settings → Valid OAuth Redirect
-   URIs**: paste the Meta address from Settings.
+2. Add **Facebook Login** (or **Facebook Login for Business**) → **Settings → Valid OAuth Redirect
+   URIs**: paste the Meta address from Settings. Keep the app in **Development mode**: Meta
+   accepts `http://localhost` addresses only there (it requires HTTPS for live apps).
+   With *Facebook Login for Business*, create a **Configuration** with the permissions below
+   and paste its **Configuration ID** into VisionAI too.
 3. In **App settings → Basic** copy **App ID** and **App secret** into VisionAI → Save keys → **Connect**.
 4. When Facebook asks, choose your Page and Instagram account and allow the permissions
    (pages_manage_posts, instagram_content_publish, …).
 
 While the app is in **Development mode** it works for your own accounts (anyone with a role on
-the app). Facebook allows 30 API Reels per Page per day.
+the app). Facebook allows 30 API Reels per Page per day. Vertical videos of 3–90 seconds go up
+as Reels; longer or horizontal videos go up as Page videos ("Draft" uploads them unpublished).
+Instagram Reels files must be under about 300 MB.
 
 ## TikTok
 
@@ -66,6 +72,14 @@ What to expect:
   the app, add sounds if you like, tap **Post** and choose who can watch.
 - Direct posting from an app TikTok hasn't audited is limited to **Only me** and your account
   must be private. To post publicly directly, submit the app for TikTok's audit (free).
+- TikTok's upload link is valid for about an hour, so very large files on a slow connection may
+  need a smaller render.
+
+## Safety
+
+- An upload that was interrupted (VisionAI closed) is **never repeated automatically** — check
+  the platform, then post again if needed.
+- Anything set to **Public** asks for confirmation first. Nothing is ticked by default.
 
 ## Personal accounts (any platform)
 

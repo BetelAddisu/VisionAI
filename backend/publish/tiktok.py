@@ -47,7 +47,7 @@ def post(req: PostRequest, *, wait_seconds: int = 300) -> PostResult:
     source = {"source": "FILE_UPLOAD", "video_size": size, "chunk_size": chunk,
               "total_chunk_count": count}
     if req.visibility == "drafts":
-        init = request("POST", f"{API}/inbox/video/init/", headers=auth,
+        init = request("POST", f"{API}/inbox/video/init/", headers=auth, retries=0,
                        json_body={"source_info": source}).json() or {}
     else:
         creator = request("POST", f"{API}/creator_info/query/", headers=auth, json_body={}).json() or {}
@@ -59,7 +59,7 @@ def post(req: PostRequest, *, wait_seconds: int = 300) -> PostResult:
                 f"(allowed: {', '.join(options)}). Until TikTok audits the app, use "
                 "'Send to TikTok drafts' or 'Only me' with a private account.")
         try:
-            init = request("POST", f"{API}/video/init/", headers=auth, json_body={
+            init = request("POST", f"{API}/video/init/", headers=auth, retries=0, json_body={
                 "post_info": {"title": (req.caption or req.title)[:2200], "privacy_level": wanted,
                               "disable_comment": False, "disable_duet": False,
                               "disable_stitch": False},

@@ -107,7 +107,7 @@ def test_youtube_connect_upload_and_private_lock(keys, video, monkeypatch, tmp_p
     meta_body = json.loads(next(c for c in api.calls if "uploadType=resumable" in c["url"])["body"])
     assert "#Shorts" in meta_body["snippet"]["description"]
     assert meta_body["status"]["privacyStatus"] == "public" and meta_body["snippet"]["tags"] == ["coffee"]
-    assert res.visibility_actual == "private" and "kept it private" in res.message
+    assert res.visibility_actual == "private" and "locks" in res.message and res.status == "uploaded"
     assert res.url.startswith("https://studio.youtube.com/video/VID1")
 
 
@@ -156,6 +156,7 @@ def test_facebook_reel_draft_and_horizontal_video(keys, video, monkeypatch):
         {"video_id": "V1", "upload_url": "https://rupload.facebook.com/video-upload/V1"}
         if b"upload_phase=start" in b else {"success": True}))
     api.on("POST", r"rupload\.facebook\.com/video-upload/V1", lambda u, h, b: js({"success": True}))
+    api.on("GET", r"/V[12]\?fields=status", lambda u, h, b: js({"status": {"video_status": "ready"}}))
     res = meta.post_facebook(PostRequest(destination="facebook", file_path=str(video),
                                          visibility="draft", caption="hello"), vertical=True)
     finish = [c for c in api.calls if c["form"] and c["form"].get("upload_phase") == "finish"][0]
@@ -285,3 +286,101 @@ def test_streaming_upload_over_real_http(tmp_path, monkeypatch):
     assert len(got["post"]) == length and f.read_bytes() in got["post"]
     srv.shutdown()
     assert size > 0
+
+
+def test_youtube_resumes_after_a_failed_chunk(keys, video, monkeypatch):
+    api = FakeAPI(monkeypatch)
+    store.save("youtube", {"access_token": "AT", "refresh_token": "RT", "expires_at": time.time() + 999})
+    monkeypatch.setattr(youtube, "CHUNK", 256 * 1024)
+    api.on("POST", r"uploadType=resumable", lambda u, h, b: Response(200, {"Location": "https://up.example/s"}, b""))
+    data = video.read_bytes()
+    stored = bytearray()
+    fail_once = {"done": False}
+
+    def put(u, h, b):
+        if h["Content-Range"].startswith("bytes */"):
+            return Response(308, {"Range": f"bytes=0-{len(stored) - 1}"}, b"")
+        start = int(h["Content-Range"].split()[1].split("-")[0])
+        assert start == len(stored), "must resume exactly where the server stopped"
+        if start == 512 * 1024 and not fail_once["done"]:
+            fail_once["done"] = True
+            stored.extend(b[:1000])          # partial write, then the connection drops
+            raise PlatformError("Network error: ConnectionResetError")
+        stored.extend(b)
+        if len(stored) < len(data):
+            return Response(308, {"Range": f"bytes=0-{len(stored) - 1}"}, b"")
+        return js({"id": "V9", "status": {"privacyStatus": "private"}})
+    api.on("PUT", r"up\.example/s", put)
+    res = youtube.post(PostRequest(destination="youtube", file_path=str(video), title="a <b> c"))
+    assert bytes(stored) == data and res.remote_id == "V9"
+    meta_body = json.loads(next(c for c in api.calls if "uploadType=resumable" in c["url"])["body"])
+    assert meta_body["snippet"]["title"] == "a b c"
+
+
+def test_youtube_tag_and_text_cleaning():
+    tags = youtube.clean_tags(["#a,b", "<x>"] + ["t" * 90] * 10)
+    assert tags[0] == "a b" and tags[1] == "x" and sum(len(t) for t in tags) <= 500
+
+
+def test_interrupted_posts_are_never_repeated(indexed_project):
+    repo = indexed_project.repo
+    pid = indexed_project.project_id
+    pj = repo.create_job(project_id=pid, job_type="publish", payload={"destination": "youtube"})
+    rj = repo.create_job(project_id=pid, job_type="render", payload={})
+    for j in (pj, rj):
+        repo.execute("UPDATE jobs SET status='running' WHERE id=?;", (j,))
+    repo.requeue_interrupted_jobs()
+    assert repo.get_job(pj)["status"] == "failed" and "Interrupted" in repo.get_job(pj)["error"]
+    assert repo.get_job(rj)["status"] == "pending"
+
+
+def test_dropped_connection_is_a_network_error(monkeypatch):
+    import urllib.request
+    from backend.publish import net
+    calls = []
+
+    def boom(*a, **k):
+        calls.append(1)
+        raise ConnectionResetError(10054, "reset by peer")
+    monkeypatch.setattr(urllib.request, "urlopen", boom)
+    monkeypatch.setattr(time, "sleep", lambda s: None)
+    with pytest.raises(PlatformError, match="Network error"):
+        net.request("GET", "https://example.invalid/x", retries=2)
+    assert len(calls) == 3
+    calls.clear()
+    with pytest.raises(PlatformError):
+        net.request("POST", "https://example.invalid/x", retries=0)
+    assert len(calls) == 1
+
+
+def test_upload_lane_runs_posts_separately(indexed_project, tmp_settings):
+    from backend.app_container import AppContainer
+    ctx = indexed_project
+    container = AppContainer()
+    ran = []
+    container.worker.register("publish", lambda job, c: ran.append("publish"))
+    pid = ctx.project_id
+    ctx.repo.create_job(project_id=pid, job_type="publish", payload={})
+    # The heavy lane must not take posts; the network lane takes only posts.
+    assert container.worker.process_one(pid, "heavy") is True      # the index/analysis jobs
+    while container.worker.process_one(pid, "heavy"):
+        pass
+    assert ran == []
+    assert container.worker.process_one(pid, "network") is True and ran == ["publish"]
+
+
+def test_cross_site_requests_are_refused(tmp_settings):
+    from fastapi.testclient import TestClient
+    from backend.api import create_app
+    from backend.app_container import AppContainer
+    container = AppContainer()
+    container.autostart_worker = False
+    client = TestClient(create_app(container=container))
+    assert client.post("/api/publish/disconnect/youtube",
+                       headers={"Origin": "https://evil.example"}).status_code == 403
+    assert client.post("/api/publish/disconnect/youtube",
+                       headers={"Sec-Fetch-Site": "cross-site"}).status_code == 403
+    ok = client.post("/api/publish/disconnect/youtube",
+                     headers={"Origin": "http://testserver", "Sec-Fetch-Site": "same-origin"})
+    assert ok.status_code == 200
+    assert client.get("/api/publish/status", headers={"Sec-Fetch-Site": "cross-site"}).status_code == 200

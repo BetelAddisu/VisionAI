@@ -16,8 +16,10 @@ class JobQueue:
         return self.repo.create_job(
             project_id=project_id, job_type=job_type, video_id=video_id, payload=payload)
 
-    def claim_next(self, project_id: str) -> dict[str, Any] | None:
-        return self.repo.claim_next_job(project_id)
+    def claim_next(self, project_id: str, *, only_type: str | None = None,
+                   exclude_type: str | None = None) -> dict[str, Any] | None:
+        return self.repo.claim_next_job(project_id, only_type=only_type,
+                                        exclude_type=exclude_type)
 
     def update(self, job_id: str, *, status: str | None = None,
                progress: float | None = None, error: str | None = None) -> None:

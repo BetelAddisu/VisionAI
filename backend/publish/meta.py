@@ -48,7 +48,7 @@ def post_instagram(req: PostRequest, *, wait_seconds: int = 600) -> PostResult:
     page = _page(req.account_id, need_ig=True)
     token, ig = page["token"], page["ig_id"]
     caption = req.caption or req.title
-    created = request("POST", f"{BASE}/{ig}/media", form={
+    created = request("POST", f"{BASE}/{ig}/media", retries=0, form={
         "media_type": "REELS", "upload_type": "resumable", "caption": caption[:2200],
         "share_to_feed": "true", "access_token": token}).json() or {}
     container = created.get("id")
@@ -68,7 +68,7 @@ def post_instagram(req: PostRequest, *, wait_seconds: int = 600) -> PostResult:
         if time.time() > deadline:
             raise PlatformError("Instagram is still processing the video; try again later.")
         time.sleep(5)
-    pub = request("POST", f"{BASE}/{ig}/media_publish",
+    pub = request("POST", f"{BASE}/{ig}/media_publish", retries=0,
                   form={"creation_id": container, "access_token": token}).json() or {}
     media_id = pub.get("id", "")
     link = ""
@@ -96,7 +96,7 @@ def post_facebook(req: PostRequest, *, vertical: bool = True) -> PostResult:
             raise PlatformError(f"Facebook did not start the upload: {start}")
         upload_url = start.get("upload_url") or f"https://rupload.facebook.com/video-upload/{GRAPH}/{video_id}"
         _upload_bytes(upload_url, token, req.file_path)
-        request("POST", f"{BASE}/{page_id}/video_reels", form={
+        request("POST", f"{BASE}/{page_id}/video_reels", retries=0, form={
             "upload_phase": "finish", "video_id": video_id, "access_token": token,
             "video_state": "PUBLISHED" if publish else "DRAFT", "description": text[:2200]})
         kind = "Reel"
@@ -105,13 +105,26 @@ def post_facebook(req: PostRequest, *, vertical: bool = True) -> PostResult:
                   "title": (req.title or "")[:255], "published": "true" if publish else "false"}
         body, ctype, length = multipart_body(fields, "source", req.file_path, "video/mp4")
         res = request("POST", f"https://graph-video.facebook.com/{GRAPH}/{page_id}/videos", data=body,
-                      timeout=3600, headers={"Content-Type": ctype,
+                      timeout=3600, retries=0, headers={"Content-Type": ctype,
                                              "Content-Length": str(length)}).json() or {}
         video_id = res.get("id", "")
         kind = "video"
+    processing = ""
+    if video_id:
+        try:
+            st = request("GET", f"{BASE}/{video_id}?fields=status&access_token="
+                         f"{urllib.parse.quote(token)}").json() or {}
+            vs = (st.get("status") or {}).get("video_status", "")
+            if vs == "error":
+                raise PlatformError(f"Facebook could not process the video: {st.get('status')}")
+            if vs and vs != "ready":
+                processing = " Facebook is still processing it — it appears when ready."
+        except PlatformError as exc:
+            if "could not process" in str(exc):
+                raise
     state = "published" if publish else "draft"
     return PostResult(status=state, remote_id=video_id,
                       url=f"https://www.facebook.com/{page_id}/videos/{video_id}" if video_id else "",
-                      message=f"{'Posted' if publish else 'Saved as a draft'} on the Facebook Page "
-                              f"\"{page.get('name', '')}\" as a {kind}.",
+                      message=f"{'Posted' if publish else ('Saved as a draft' if kind == 'Reel' else 'Uploaded unpublished (hidden)')} "
+                              f"on the Facebook Page \"{page.get('name', '')}\" as a {kind}.{processing}",
                       visibility_requested=req.visibility, visibility_actual=state)

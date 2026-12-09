@@ -29,6 +29,11 @@ class JobWorker:
         self._running_project: str | None = None
         # Hardware rule: one heavy job at a time, whichever thread asks.
         self._job_lock = threading.Lock()
+        # Uploads are network-bound: they get their own lane so a post doesn't wait
+        # hours behind analysis, and analysis doesn't wait behind a slow upload.
+        self._net_lock = threading.Lock()
+        self._net_thread: threading.Thread | None = None
+        self._running_net: str | None = None
 
     def register(self, job_type: str, handler: JobHandler) -> None:
         self._handlers[job_type] = handler
@@ -36,20 +41,29 @@ class JobWorker:
     def handlers(self) -> dict[str, JobHandler]:
         return dict(self._handlers)
 
-    def process_one(self, project_id: str) -> bool:
-        """Claim and run a single pending job. Returns True if a job ran."""
+    def process_one(self, project_id: str, lane: str | None = None) -> bool:
+        """Claim and run a single pending job. ``lane`` = "heavy" (everything but
+        posts), "network" (posts only) or None (any). Returns True if a job ran."""
+        if lane == "network":
+            with self._net_lock:
+                return self._process_one_locked(project_id, lane)
         with self._job_lock:
-            return self._process_one_locked(project_id)
+            return self._process_one_locked(project_id, lane)
 
-    def _process_one_locked(self, project_id: str) -> bool:
+    def _process_one_locked(self, project_id: str, lane: str | None = None) -> bool:
         if project_id in self.project_manager.deleting:
             return False
         ctx = self.project_manager.open_project(project_id)
         queue = JobQueue(ctx.repo)
-        job = queue.claim_next(project_id)
+        job = queue.claim_next(project_id,
+                               only_type="publish" if lane == "network" else None,
+                               exclude_type="publish" if lane == "heavy" else None)
         if not job:
             return False
-        self._running_project = project_id
+        if lane == "network":
+            self._running_net = project_id
+        else:
+            self._running_project = project_id
         log.info("job started", extra={
             "job_id": job["id"], "project_id": project_id,
             "action": job["job_type"], "status": "running"})
@@ -70,7 +84,10 @@ class JobWorker:
                 "action": job["job_type"], "status": "failed", "error": str(exc)})
             log.debug(tb)
         finally:
-            self._running_project = None
+            if lane == "network":
+                self._running_net = None
+            else:
+                self._running_project = None
         return True
 
     def drain(self, project_id: str, max_iterations: int = 1000) -> int:
@@ -98,14 +115,14 @@ class JobWorker:
                 ids.insert(0, project_id)
             return ids
 
-        def _loop() -> None:
+        def _loop(lane: str) -> None:
             while not self._stop.is_set():
                 try:
                     ran = False
                     for pid in _project_ids():
                         if self._stop.is_set():
                             break
-                        if self.process_one(pid):
+                        if self.process_one(pid, lane):
                             ran = True
                             break  # re-check from the top: keeps ordering fair
                     if not ran:
@@ -124,13 +141,18 @@ class JobWorker:
                 log.warning("requeue failed", extra={"project_id": pid, "error": str(exc)})
 
         self._stop.clear()
-        self._thread = threading.Thread(target=_loop, daemon=True, name="visionai-worker")
+        self._thread = threading.Thread(target=_loop, args=("heavy",), daemon=True,
+                                        name="visionai-worker")
         self._thread.start()
+        self._net_thread = threading.Thread(target=_loop, args=("network",), daemon=True,
+                                            name="visionai-uploads")
+        self._net_thread.start()
 
     def stop(self) -> None:
         self._stop.set()
-        if self._thread:
-            self._thread.join(timeout=5.0)
+        for t in (self._thread, self._net_thread):
+            if t:
+                t.join(timeout=5.0)
 
     @property
     def is_running(self) -> bool:

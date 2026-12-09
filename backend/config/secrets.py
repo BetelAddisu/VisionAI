@@ -22,6 +22,7 @@ KNOWN_KEYS = {
     "youtube_client_secret": "YOUTUBE_CLIENT_SECRET",
     "meta_app_id": "META_APP_ID",
     "meta_app_secret": "META_APP_SECRET",
+    "meta_config_id": "META_CONFIG_ID",   # optional: Facebook Login for Business configuration
     "tiktok_client_key": "TIKTOK_CLIENT_KEY",
     "tiktok_client_secret": "TIKTOK_CLIENT_SECRET",
 }

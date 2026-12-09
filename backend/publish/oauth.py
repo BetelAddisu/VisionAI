@@ -89,7 +89,12 @@ def authorize_url(platform: str, port: int = 12000) -> str:
     if platform == "meta":
         state = _remember(platform, redirect=redirect)
         q = {"client_id": client_id, "redirect_uri": redirect, "state": state,
-             "scope": ",".join(SCOPES["meta"]), "response_type": "code"}
+             "response_type": "code"}
+        config_id = get_secret("meta_config_id")
+        if config_id:   # Facebook Login for Business uses a configuration instead of scopes
+            q["config_id"] = config_id
+        else:
+            q["scope"] = ",".join(SCOPES["meta"])
         return f"https://www.facebook.com/{GRAPH}/dialog/oauth?" + urllib.parse.urlencode(q)
     if platform == "tiktok":
         # PKCE (TikTok's desktop flow uses a hex-encoded SHA-256 challenge).

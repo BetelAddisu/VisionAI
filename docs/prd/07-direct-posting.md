@@ -57,6 +57,13 @@ Tests with mocked platform APIs (no real posting in CI); Betel tests real postin
   kit), **Settings → Posting accounts**, posting history. Guide: `docs/POSTING_SETUP.md`.
 - Verified here: 131 tests (fake platform APIs check every request, a real local HTTP server
   checks streaming), browser test of the Post page and settings, packaged-app smoke test.
+- Fresh-context review (10 findings) fixed: interrupted posts never repeat; no automatic resend of
+  create/publish calls; YouTube resumes from the server's offset and refreshes the token per
+  chunk; honest wording that YouTube *locks* unaudited uploads to Private; network errors always
+  recorded; posts run in their own upload lane; nothing ticked by default + confirmation before
+  public posts; truthful clipboard/pop-up messages; cross-site requests refused; YouTube title/tag
+  cleaning; thumbnail type check; Facebook Reels only for 3–90 s vertical; Instagram 300 MB limit;
+  optional Meta Configuration ID. 137 tests.
 - **To verify by Betel with real accounts:** each platform's sign-in and upload. Platform details
   that could not be confirmed without real apps: TikTok desktop PKCE format and localhost redirect,
   Meta localhost redirect in development mode, Instagram file-size limit.

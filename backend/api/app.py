@@ -34,6 +34,20 @@ def create_app(container=None) -> FastAPI:
     extra = [h.strip() for h in os.environ.get("VISIONAI_ALLOWED_HOSTS", "").split(",") if h.strip()]
     app.add_middleware(TrustedHostMiddleware,
                        allowed_hosts=["127.0.0.1", "localhost", "testserver", *extra])
+    # Refuse state-changing requests sent by other websites (cross-site form posts):
+    # browsers mark them with Sec-Fetch-Site / Origin.
+    from starlette.middleware.base import BaseHTTPMiddleware
+    from starlette.responses import JSONResponse
+
+    async def same_site_only(request, call_next):
+        if request.method not in ("GET", "HEAD", "OPTIONS"):
+            site = request.headers.get("sec-fetch-site", "")
+            origin = request.headers.get("origin", "")
+            host = request.headers.get("host", "")
+            if site == "cross-site" or (origin and origin.split("://", 1)[-1] != host):
+                return JSONResponse({"detail": "Cross-site request refused"}, status_code=403)
+        return await call_next(request)
+    app.add_middleware(BaseHTTPMiddleware, dispatch=same_site_only)
     # No CORS: the UI is served from this same server. Allowing other origins
     # would let any website you visit read your files/keys via localhost.
 

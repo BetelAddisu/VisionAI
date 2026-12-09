@@ -265,6 +265,9 @@
   async function renderMedia() {
     if (!requireProject()) return;
     const pid = state.project.id;
+    const myRender = (state._mediaRender = (state._mediaRender || 0) + 1);
+    const stillHere = () => state.view === "media" && state._mediaRender === myRender;
+    const scrollBefore = view.scrollTop;
     view.innerHTML = "";
 
     view.append(
@@ -288,6 +291,7 @@
       state.videos = await API.listVideos(pid);
     } catch (e) { state.videos = []; }
     try { state.jobs = await API.listJobs(pid); } catch (e) { state.jobs = []; }
+    if (!stillHere()) return;   // the user moved to another page meanwhile
     const active = state.jobs.filter(j => j.status === "pending" || j.status === "running");
     const analyses = state.jobs.filter(j => j.job_type === "analyze_video");
     const done = analyses.filter(j => j.status === "completed").length;
@@ -299,7 +303,7 @@
           : `Analyzing: ${done} of ${analyses.length} video(s) done. The first analysis also downloads the free offline AI models once (~640 MB), so it can take a while.`)
         : (analyses.length ? `All ${done} video(s) analyzed.` + (failed.length ? ` ${failed.length} job(s) failed — see below.` : "") : "");
     }
-    if (active.length) startPolling(() => renderMedia());
+    if (active.length) startPolling(() => { if (state.view === "media") renderMedia(); else stopPolling(); });
     else stopPolling();
 
     if (!state.videos.length) {
@@ -342,6 +346,7 @@
     }
     videosCard.append(grid);
     view.append(videosCard);
+    view.scrollTop = scrollBefore;   // keep the place while the page refreshes
 
     if (state.jobs.length) {
       view.append(h("div", { class: "card" },
@@ -1218,8 +1223,10 @@
 
   // ---- POST ----
   const DEST_ORDER = ["youtube", "youtube_shorts", "tiktok", "instagram", "facebook"];
-  const DEST_FILE_HINT = { youtube: "_youtube.", youtube_shorts: "_youtube_shorts", tiktok: "_tiktok",
-    instagram: "_instagram_reels", facebook: "_instagram_reels" };
+  const DEST_FILE_MATCH = {
+    youtube: n => /_youtube(_\d+)?\.(mp4|mov)$/i.test(n),
+    youtube_shorts: n => n.includes("_youtube_shorts"), tiktok: n => n.includes("_tiktok"),
+    instagram: n => n.includes("_instagram_reels"), facebook: n => n.includes("_instagram_reels") || n.includes("_facebook") };
   const ACCOUNT_TYPE = { youtube: "channel", youtube_shorts: "channel", tiktok: "tiktok",
     instagram: "instagram_professional", facebook: "facebook_page" };
 
@@ -1248,7 +1255,7 @@
       const accounts = (conn[platform].accounts || []).filter(a => a.type === ACCOUNT_TYPE[dest]);
       const fileSel = h("select", { class: "select", id: `po-file-${dest}` },
         ...videos.map(f => h("option", { value: f.path }, f.name)));
-      const match = videos.find(f => f.name.includes(DEST_FILE_HINT[dest]));
+      const match = videos.find(f => DEST_FILE_MATCH[dest](f.name));
       if (match) fileSel.value = match.path;
       const modeSel = h("select", { class: "select", id: `po-mode-${dest}` },
         ...accounts.map(a => h("option", { value: "api:" + a.id }, `${a.name} (connected)`)),
@@ -1262,14 +1269,14 @@
         visSel.disabled = assisted;
         note.textContent = assisted ? "Copies your caption, opens the upload page and shows the file — you choose who sees it there."
           : dest === "instagram" ? "Instagram posts follow your account's privacy (professional accounts are public)."
-          : (dest.startsWith("youtube") && visSel.value !== "private") ? "Until Google audits your app, YouTube keeps uploads private — you then click Public in YouTube Studio."
+          : (dest.startsWith("youtube") && visSel.value !== "private") ? "Until your Google project passes Google's free API audit, YouTube locks these uploads to Private (you can't switch them to Public). After the audit, uploads can be public."
           : (dest === "tiktok" && visSel.value !== "drafts") ? "Until TikTok audits your app, direct posts must be 'Only me' on a private account. Drafts always work."
           : "";
       };
       modeSel.onchange = updateNote; visSel.onchange = updateNote; updateNote();
       return { dest, el: h("div", { class: "list-row", style: "display:block" },
         h("label", { class: "checkbox", style: "font-weight:600;color:var(--text)" },
-          h("input", { type: "checkbox", id: `po-on-${dest}`, checked: !!match }), d.label),
+          h("input", { type: "checkbox", id: `po-on-${dest}` }), d.label),
         h("div", { class: "grid grid-3 mt-8" },
           h("div", { class: "field" }, h("label", {}, "Video file"), fileSel),
           h("div", { class: "field" }, h("label", {}, "Account"), modeSel),
@@ -1312,20 +1319,33 @@
     const tags = (caption.match(/#[\p{L}\p{N}_]+/gu) || []).map(t => t.slice(1));
     const chosen = rows.filter(r => document.getElementById(`po-on-${r.dest}`).checked);
     if (!chosen.length) return toast("Tick at least one platform", "error");
+    const modeOf = (r) => document.getElementById(`po-mode-${r.dest}`).value;
+    const visOf = (r) => document.getElementById(`po-vis-${r.dest}`).value;
+    const goingPublic = chosen.filter(r => modeOf(r) !== "assisted" && visOf(r) === "public").map(r => r.dest);
+    if (goingPublic.length && !confirm(`This will post PUBLICLY to: ${goingPublic.join(", ")}.\n\nContinue?`)) return;
+    // Everything that needs the click itself happens first, before any waiting:
+    const assistedRows = chosen.filter(r => modeOf(r) === "assisted");
+    const fullCaption = [title, caption].filter(Boolean).join("\n\n");
+    let copied = false;
+    if (assistedRows.length) {
+      try { await navigator.clipboard.writeText(fullCaption); copied = true; } catch (e) { copied = false; }
+    }
+    const tabs = assistedRows.map(() => window.open("about:blank", "_blank"));
     let queued = 0;
+    for (const [i, r] of assistedRows.entries()) {
+      const win = tabs[i];
+      try {
+        const a = await API.publishAssisted(pid, { destination: r.dest, export_path: document.getElementById(`po-file-${r.dest}`).value, caption: fullCaption });
+        if (win) win.location = a.upload_url;
+        toast(`${r.dest}: ${copied ? "caption copied" : "copy the caption from the box (clipboard was blocked)"}; `
+          + (win ? "upload page opened" : `pop-up blocked — open ${a.upload_url}`)
+          + (a.revealed ? "; the file is shown in File Explorer. " : ". ") + a.how, win && copied ? "success" : "");
+      } catch (e) { if (win) win.close(); toast(e.message, "error"); }
+    }
     for (const r of chosen) {
-      const mode = document.getElementById(`po-mode-${r.dest}`).value;
+      const mode = modeOf(r);
       const file = document.getElementById(`po-file-${r.dest}`).value;
-      if (mode === "assisted") {
-        const win = window.open("about:blank", "_blank");   // opened on the click, so it isn't blocked
-        try {
-          const a = await API.publishAssisted(pid, { destination: r.dest, export_path: file, caption: [title, caption].filter(Boolean).join("\n\n") });
-          try { await navigator.clipboard.writeText(a.caption); } catch (e) { /* clipboard may be blocked */ }
-          if (win) win.location = a.upload_url; else window.open(a.upload_url, "_blank");
-          toast(`${r.dest}: caption copied, upload page opened. ${a.how}`, "success");
-        } catch (e) { if (win) win.close(); toast(e.message, "error"); }
-        continue;
-      }
+      if (mode === "assisted") continue;
       try {
         await API.publishPost(pid, { destination: r.dest, export_path: file, title, caption, tags,
           visibility: document.getElementById(`po-vis-${r.dest}`).value,
@@ -1547,7 +1567,7 @@
     try { st = await API.publishStatus(); } catch (e) { return h("div", {}); }
     const P = [
       ["youtube", "YouTube (long videos + Shorts)", [["youtube_client_id", "Client ID"], ["youtube_client_secret", "Client secret"]], "console.cloud.google.com"],
-      ["meta", "Instagram + Facebook (one Meta app)", [["meta_app_id", "App ID"], ["meta_app_secret", "App secret"]], "developers.facebook.com"],
+      ["meta", "Instagram + Facebook (one Meta app)", [["meta_app_id", "App ID"], ["meta_app_secret", "App secret"], ["meta_config_id", "Configuration ID (only for Facebook Login for Business)"]], "developers.facebook.com"],
       ["tiktok", "TikTok", [["tiktok_client_key", "Client key"], ["tiktok_client_secret", "Client secret"]], "developers.tiktok.com"],
     ];
     const card = h("div", { class: "card" },

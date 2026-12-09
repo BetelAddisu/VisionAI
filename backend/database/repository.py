@@ -449,18 +449,29 @@ class Repository:
         return rows
 
     def requeue_interrupted_jobs(self) -> int:
-        """Jobs left 'running' by a closed app go back to 'pending'."""
+        """Jobs left 'running' by a closed app go back to 'pending' — except posts:
+        an interrupted upload may already be on the platform, so it is never
+        repeated automatically (that could post the same video twice)."""
+        self.db.execute(
+            "UPDATE jobs SET status = 'failed', error = ? WHERE status = 'running' "
+            "AND job_type = 'publish';",
+            ("Interrupted when VisionAI was closed — check the platform before posting again.",))
         cur = self.db.execute(
             "UPDATE jobs SET status = 'pending', started_at = NULL WHERE status = 'running';")
         return cur.rowcount or 0
 
-    def claim_next_job(self, project_id: str) -> dict[str, Any] | None:
-        """Atomically claim the next pending job (single heavy worker)."""
-        row = self.db.query_one(
-            """SELECT * FROM jobs WHERE project_id = ? AND status = 'pending'
-               ORDER BY created_at ASC LIMIT 1;""",
-            (project_id,),
-        )
+    def claim_next_job(self, project_id: str, *, only_type: str | None = None,
+                       exclude_type: str | None = None) -> dict[str, Any] | None:
+        """Atomically claim the next pending job (optionally of / not of one type)."""
+        sql = "SELECT * FROM jobs WHERE project_id = ? AND status = 'pending'"
+        params: list[Any] = [project_id]
+        if only_type:
+            sql += " AND job_type = ?"
+            params.append(only_type)
+        if exclude_type:
+            sql += " AND job_type != ?"
+            params.append(exclude_type)
+        row = self.db.query_one(sql + " ORDER BY created_at ASC LIMIT 1;", tuple(params))
         if not row:
             return None
         cur = self.db.execute(

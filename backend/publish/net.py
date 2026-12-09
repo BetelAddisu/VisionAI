@@ -5,6 +5,7 @@ memory: uploads read the file chunk by chunk.
 """
 from __future__ import annotations
 
+import http.client
 import json
 import time
 import urllib.error
@@ -76,12 +77,14 @@ def request(method: str, url: str, *, headers: dict | None = None, data=None,
             text = body.decode("utf-8", "replace")[:1000]
             raise PlatformError(f"HTTP {exc.code}: {text}", status=exc.code,
                                 code=_error_code(text), body=text) from exc
-        except urllib.error.URLError as exc:
+        except (urllib.error.URLError, OSError, http.client.HTTPException) as exc:
+            # URLError, timeouts, dropped connections (WinError 10054), IncompleteRead...
             if attempt < retries:
                 time.sleep(delay)
                 delay = min(delay * 2, 30)
                 continue
-            raise PlatformError(f"Network error: {exc.reason}") from exc
+            reason = getattr(exc, "reason", None) or exc.__class__.__name__
+            raise PlatformError(f"Network error: {reason} {exc}".strip()) from exc
     raise PlatformError("unreachable")
 
 
