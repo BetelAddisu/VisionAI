@@ -88,8 +88,8 @@ cut-aways. Opening a timeline shows the **editor**:
   take is kept), **filler words** ("um", "uh"; tick *also remove "like", "you know"* for more),
   **repeated words** and **long pauses** (slider). Everything is a tick-list: untick what you
   want to keep, then **Apply**. Undo works afterwards.
-- **Exact preview** — renders a quick half-size version with the real grade, captions and
-  music, so you see exactly what the final file will look like. Use it if the browser can't
+- **Exact preview** — renders a quick half-size version with the saved grade and the
+  captions, so you see what the final file will look like (music is added when you render). Use it if the browser can't
   play your camera's format (VisionAI says so).
 
 **Check virality of this edit** reviews hook speed, pacing, length, captions and variety —

@@ -39,7 +39,10 @@ def rebuild_subtitles(ctx, timeline: Timeline) -> list[dict]:
     runs: list[list[tuple]] = []
     for key, clip, r in pieces:
         last = runs[-1][-1] if runs else None
-        if last and last[0] == key and abs(clip.timeline_start - last[1].timeline_end) < 0.05:
+        # same sentence, back to back on the timeline, and the source moves forward
+        # (a removed pause or cut) — not a reordered earlier part of it
+        if (last and last[0] == key and abs(clip.timeline_start - last[1].timeline_end) < 0.05
+                and clip.source_start >= last[1].source_end - 0.05):
             runs[-1].append((key, clip, r))
         else:
             runs.append([(key, clip, r)])
@@ -62,6 +65,8 @@ def rebuild_subtitles(ctx, timeline: Timeline) -> list[dict]:
                     kept.append({"w": w["w"],
                                  "s": round(max(w["s"], clip.source_start) + offset, 3),
                                  "e": round(min(w["e"], clip.source_end) + offset, 3)})
+        if real and not kept:
+            continue          # the clip only covers silence at the edge of this sentence
         if end - start < 0.3:
             continue
         text = (r["text"] or "").strip()

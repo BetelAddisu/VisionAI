@@ -248,7 +248,7 @@ def cleanup_apply(timeline_id: str, payload: CleanupRequest,
 def preview_render(timeline_id: str, payload: RenderRequest,
                    ctx: ProjectContext = Depends(get_project_context),
                    container=Depends(get_container)) -> dict[str, Any]:
-    """Exact preview: a quick small render with grade, captions and music."""
+    """Exact preview: a quick small render with the saved grade and the captions (music is added when given)."""
     _timeline_or_404(ctx, timeline_id)
     from backend.export.captions import normalize_style
     job_id = ctx.repo.create_job(project_id=ctx.project_id, job_type="render", payload={

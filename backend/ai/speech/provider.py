@@ -30,6 +30,20 @@ def words_in(segment_start: float, segment_end: float, words: list[dict]) -> lis
     return out
 
 
+def assign_words(spans: list[tuple[float, float]], words: list[dict]) -> list[list[dict]]:
+    """Give every word to exactly one segment: the one containing its middle, else
+    the nearest (so a word on a boundary isn't doubled and one in a gap isn't lost)."""
+    out: list[list[dict]] = [[] for _ in spans]
+    if not spans:
+        return out
+    for w in words:
+        mid = (w["s"] + w["e"]) / 2
+        best = min(range(len(spans)), key=lambda i: (
+            0.0 if spans[i][0] <= mid < spans[i][1] else min(abs(mid - spans[i][0]), abs(mid - spans[i][1])), i))
+        out[best].append(w)
+    return out
+
+
 class LocalWhisperProvider(SpeechProvider):
     """Wraps faster-whisper. Models download on first use (HuggingFace cache)."""
 
@@ -248,16 +262,14 @@ class GroqSpeechProvider(SpeechProvider):
                           "s": round(float(w.get("start", 0)) + start_offset, 3),
                           "e": round(float(w.get("end", 0)) + start_offset, 3)}
                          for w in data.get("words") or [] if (w.get("word") or "").strip()]
-            for seg in data.get("segments") or []:
-                text = (seg.get("text") or "").strip()
-                if not text:
-                    continue
-                s_start = float(seg.get("start", 0)) + start_offset
-                s_end = float(seg.get("end", 0)) + start_offset
+            segs = [s for s in data.get("segments") or [] if (s.get("text") or "").strip()]
+            spans = [(float(s.get("start", 0)) + start_offset, float(s.get("end", 0)) + start_offset)
+                     for s in segs]
+            for seg, (s_start, s_end), seg_words in zip(segs, spans, assign_words(spans, all_words)):
                 segments.append(TranscriptSegment(
-                    start=s_start, end=s_end, text=text,
+                    start=s_start, end=s_end, text=(seg.get("text") or "").strip(),
                     confidence=float(seg.get("avg_logprob", 0) or 0), language=language,
-                    words=words_in(s_start, s_end, all_words)))
+                    words=seg_words))
         return segments
 
 

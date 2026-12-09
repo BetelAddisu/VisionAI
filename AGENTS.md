@@ -36,9 +36,9 @@ Local-first AI video assistant (understand footage → story/virality → plan �
 Target: Intel Core i3-7020U, 12GB RAM, Intel UHD 620, HDD. Default: 1 heavy AI job at a time, sequential pipeline stages, model unloading between stages, proxy media support.
 
 ## Testing
-- 156 tests, no network (`tmp_settings` fixture: temp data dir; speech/vision/visual_search/llm = none; stub CLIP; fake platform APIs for posting)
+- 161 tests, no network (`tmp_settings` fixture: temp data dir; speech/vision/visual_search/llm = none; stub CLIP; fake platform APIs for posting)
 - unit: cloud_providers, creative, embedding_provider, planner_rules, query_parser, ranking, timeline
-- integration: analysis_pipeline, color, exports, frontend, indexing, editing, inspiration_and_tools, jobs, planner_timeline_export, publish, review_fixes, schedule_results, search, visual
+- integration: analysis_pipeline, color, exports, frontend, indexing, editing, inspiration_and_tools, jobs, planner_timeline_export, prd08_review_fixes, publish, review_fixes, schedule_results, search, visual
 - e2e: api_workflow
 - Test videos generated via ffmpeg in `tests/conftest.py`
 - Windows CI (`.github/workflows/windows-app.yml`): tests on Windows, PyInstaller build, `--self-check`, `packaging/smoke_test.py`; Mac CI (`mac-app.yml`) the same on macOS

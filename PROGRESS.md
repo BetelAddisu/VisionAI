@@ -339,3 +339,5 @@ docs/prd/08-closing-the-gaps.md; details in its "What was built".
   (Homebrew) and isn't signed (signing costs money).
 - Needs Betel: reconnect YouTube (+ enable YouTube Analytics API) for results; try the editor and
   Clean up on real footage; one scheduled post; optional Mac test; merge decision.
+- Fresh-context review of PRD 08: 9 findings, all fixed (list in PRD 08 "What was built");
+  5 regression tests → 161 tests pass; editor browser test re-run, no errors.

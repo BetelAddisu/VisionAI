@@ -9,7 +9,7 @@ from __future__ import annotations
 import difflib
 import re
 
-from backend.timeline.editing import layout, map_time_through_cuts, split_timeline
+from backend.timeline.editing import MIN_CLIP, layout, map_time_through_cuts, split_timeline
 from backend.timeline.models import Timeline
 from backend.timeline.words import segment_words
 
@@ -187,10 +187,16 @@ def apply_cuts(ctx, timeline: Timeline, cuts: list[dict]) -> Timeline:
                             clip["timeline_start"] + e - clip["source_start"]))
             pos = e
         pieces.append((pos, clip["source_end"]))
-        for i, (s, e) in enumerate(pieces):
-            if e - s >= 0.12:
-                new_main.append({**clip, "id": clip["id"] if i == 0 else None,
+        first = True
+        for s, e in pieces:
+            if e - s >= MIN_CLIP:
+                new_main.append({**clip, "id": clip["id"] if first else None,
                                  "source_start": s, "source_end": e})
+                first = False
+            elif e > s:
+                # too short to keep: it goes too, so B-roll must move by it as well
+                removed.append((clip["timeline_start"] + s - clip["source_start"],
+                                clip["timeline_start"] + e - clip["source_start"]))
     f = map_time_through_cuts(removed)
     moved = [{**o, "timeline_start": f(o["timeline_start"])} for o in overlays]
     return layout(ctx, timeline, new_main, moved)

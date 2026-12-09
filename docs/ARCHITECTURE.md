@@ -136,7 +136,7 @@ All routes are under `/api` (see `backend/api/routes/`). Grouped:
 
 ## 8. Testing
 
-`python -m pytest tests/ -q` — 156 tests, no network: `tmp_settings` isolates data in a temp
+`python -m pytest tests/ -q` — 161 tests, no network: `tmp_settings` isolates data in a temp
 folder and sets speech/vision/visual search/LLM to `none`; visual tests use a stub CLIP;
 posting tests use fake platform servers. Test videos are generated with ffmpeg in
 `tests/conftest.py`.
@@ -144,7 +144,7 @@ posting tests use fake platform servers. Test videos are generated with ffmpeg i
 | Folder | Files |
 |---|---|
 | `tests/unit/` | cloud_providers, creative, embedding_provider, planner_rules, query_parser, ranking, timeline |
-| `tests/integration/` | analysis_pipeline, color, exports, frontend, indexing, editing, inspiration_and_tools, jobs, planner_timeline_export, publish, review_fixes, schedule_results, search, visual |
+| `tests/integration/` | analysis_pipeline, color, exports, frontend, indexing, editing, inspiration_and_tools, jobs, planner_timeline_export, prd08_review_fixes, publish, review_fixes, schedule_results, search, visual |
 | `tests/e2e/` | api_workflow |
 
 The Windows workflow (`.github/workflows/windows-app.yml`) runs the tests on Windows, builds

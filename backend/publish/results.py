@@ -9,7 +9,7 @@ from __future__ import annotations
 
 import json
 import uuid
-from datetime import date, datetime, timezone
+from datetime import date, datetime, timedelta, timezone
 from pathlib import Path
 
 from backend.publish.net import PlatformError, request
@@ -23,7 +23,7 @@ NEEDS = ("To read results, enable the 'YouTube Analytics API' in your Google Clo
 
 
 def _report(video_id: str, start: str, **params) -> dict:
-    q = {"ids": "channel==MINE", "startDate": start, "endDate": date.today().isoformat(),
+    q = {"ids": "channel==MINE", "startDate": start, "endDate": datetime.now(timezone.utc).date().isoformat(),
          "filters": f"video=={video_id}", **params}
     url = API + "?" + "&".join(f"{k}={v}" for k, v in q.items())
     try:
@@ -43,7 +43,12 @@ def _rows(rep: dict) -> list[dict]:
 
 
 def fetch_youtube(video_id: str, posted_at: str = "") -> dict:
-    start = (posted_at or "2015-01-01")[:10]
+    # YouTube reports days in Pacific time (behind UTC): start a day before the UTC posting
+    # date, end on today's UTC date, so the start is never after the end.
+    try:
+        start = (date.fromisoformat((posted_at or "")[:10]) - timedelta(days=1)).isoformat()
+    except ValueError:
+        start = "2015-01-01"
     totals = _rows(_report(video_id, start, metrics="views,estimatedMinutesWatched,"
                                                      "averageViewDuration,averageViewPercentage"))
     curve = _rows(_report(video_id, start, dimensions="elapsedVideoTimeRatio",

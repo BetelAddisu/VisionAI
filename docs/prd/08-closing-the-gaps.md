@@ -86,7 +86,7 @@ Multi-camera, speaker identification, stock footage, TikTok/Instagram analytics,
 re-edits automatically from results (results inform; you decide).
 
 ## What was built
-Built 9 Dec 2026 on branch `claude/affectionate-johnson-kyptbn` (not merged). 156 tests pass.
+Built 9 Dec 2026 on branch `claude/affectionate-johnson-kyptbn` (not merged). 161 tests pass.
 
 1. **Word timings** — `transcript_segments.words` (migration 0005), faster-whisper
    `word_timestamps` + filler prompt, Groq `timestamp_granularities[]=word`;
@@ -121,6 +121,16 @@ Built 9 Dec 2026 on branch `claude/affectionate-johnson-kyptbn` (not merged). 15
    PyInstaller, self-check, smoke test, unsigned `VisionAI-mac` zip. ffmpeg from Homebrew (the
    launcher adds Homebrew folders to PATH). The `macos-14` runner was retired, so the job uses
    `macos-latest`.
+
+**Fresh-context review** (9 findings, all fixed, 5 regression tests → 161 tests): clean-up Apply
+now uses the settings of the Find it answers (changing the slider/checkbox in between could cut
+something unticked); karaoke shows long sentences a line-group at a time (the lit word was
+off-screen); no subtitle over a piece that only holds silence, and a reordered part of a sentence
+is its own cue; a too-short leftover piece after clean-up now moves B-roll too; Groq words go to
+exactly one segment; results date range can't be reversed across time zones; empty trim fields
+are ignored; the exact preview reports a long wait instead of loading a missing file (and says
+music is added at render); leaving the Timeline page stops the player and warns about unsaved
+edits.
 
 Not done (still open in the roadmap): on-screen hook text, calendar view, results for
 TikTok/Instagram (their analytics APIs need audited apps), calibration with a public dataset.

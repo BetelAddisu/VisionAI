@@ -107,12 +107,16 @@ def events(subs: list[dict], style: str, vertical: bool) -> list[dict]:
                                 "tokens": [(x["w"].upper(), ACCENT if x is w else WHITE)
                                            for x in group]})
         elif style == "karaoke":
-            for i, w in enumerate(words):
-                s = start if i == 0 else w["s"]
-                e = words[i + 1]["s"] if i + 1 < len(words) else end
-                out.append({"start": s, "end": e, "kind": "karaoke",
-                            "tokens": [(x["w"], ACCENT if k <= i else WHITE)
-                                       for k, x in enumerate(words)]})
+            # long sentences are shown a line-group at a time, so the lit word stays on screen
+            groups = _chunks(words, 8 if vertical else 14)
+            for gi, group in enumerate(groups):
+                nxt = groups[gi + 1][0]["s"] if gi + 1 < len(groups) else end
+                for i, w in enumerate(group):
+                    s = start if (gi == 0 and i == 0) else w["s"]
+                    e = group[i + 1]["s"] if i + 1 < len(group) else nxt
+                    out.append({"start": s, "end": e, "kind": "karaoke",
+                                "tokens": [(x["w"], ACCENT if k <= i else WHITE)
+                                           for k, x in enumerate(group)]})
         elif style == "pop":
             for i, w in enumerate(words):
                 s = max(start, w["s"])

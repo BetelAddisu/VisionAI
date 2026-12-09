@@ -79,6 +79,11 @@
     btn.addEventListener("click", () => navigate(btn.dataset.view)));
 
   function navigate(v) {
+    if (state._editor) {
+      if (state._editor.isDirty() && !confirm("You have unsaved changes in the timeline editor. Leave without saving?")) return;
+      state._editor.stop();
+      state._editor = null;
+    }
     state.view = v;
     document.querySelectorAll(".nav-item").forEach(b =>
       b.classList.toggle("active", b.dataset.view === v));

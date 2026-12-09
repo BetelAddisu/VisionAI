@@ -37,7 +37,7 @@ An AI assistant for making videos. Point it at a folder of footage and it:
 It runs on your own computer. AI works offline out of the box; free cloud AI (Google Gemini,
 Groq) can be switched on with a key for smarter results.
 
-> **Status (9 Dec 2026):** all features above are built and tested automatically (156 tests,
+> **Status (9 Dec 2026):** all features above are built and tested automatically (161 tests,
 > plus end-to-end tests of the packaged app on Windows and macOS). Still to be checked by a
 > person: importing the XML into DaVinci Resolve, real footage on the target laptop, the editor
 > with real footage, and posting/results with real accounts. Posting, the editor, clean-up,

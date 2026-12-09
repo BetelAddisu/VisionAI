@@ -110,7 +110,7 @@ const VisionEditor = (() => {
           h("div", { class: "ed-side" },
             h("div", { class: "help mb-8" },
               "The live player plays your original clips (fast). ",
-              h("b", {}, "Exact preview"), " makes a quick small render with grade, captions and music — exactly like the final video."),
+              h("b", {}, "Exact preview"), " makes a quick small render with the saved grade and captions — like the final video (music is added when you render)."),
             h("div", { class: "field" }, h("label", {}, "Caption style"), styleSel),
             h("div", { class: "btn-row" },
               h("button", { class: "btn btn-sm btn-secondary", onclick: exactPreview }, "Exact preview"),
@@ -234,14 +234,16 @@ const VisionEditor = (() => {
       pause();
       try {
         const r = await API.previewRender(pid, tid, { caption_style: styleSel.value });
-        status.textContent = "Making the exact preview… (small and fast, usually under a minute for a short edit)";
-        for (let i = 0; i < 900; i++) {
+        status.textContent = "Making the exact preview… (small and fast, usually under a minute for a short edit; it waits if a video is being analysed)";
+        let done = false;
+        for (let i = 0; i < 2400 && !done; i++) {
           await new Promise(res => setTimeout(res, 1500));
           if (!document.body.contains(root)) return;
           const j = await API.getJob(pid, r.job_id);
-          if (j.status === "completed") break;
-          if (j.status === "failed" || j.status === "cancelled") throw new Error(j.error || "Preview failed");
+          if (j.status === "completed") done = true;
+          else if (j.status === "failed" || j.status === "cancelled") throw new Error(j.error || "Preview failed");
         }
+        if (!done) throw new Error("The preview is still waiting in the queue (another job is running). Try again later.");
         status.textContent = "";
         mode = "preview";
         [vMain, vBroll, caption].forEach(el => (el.style.display = "none"));
@@ -271,7 +273,11 @@ const VisionEditor = (() => {
     }
     function num(value, onchange, max) {
       return h("input", { class: "input ed-num", type: "number", step: "0.1", min: "0", max: max != null ? String(max) : null,
-        value: value.toFixed(1), onchange: (ev) => onchange(parseFloat(ev.target.value)) });
+        value: value.toFixed(1), onchange: (ev) => {
+          const v = parseFloat(ev.target.value);
+          if (!Number.isFinite(v)) { ev.target.value = value.toFixed(1); return; }  // empty / invalid: keep the old value
+          onchange(v);
+        } });
     }
     function draw() {
       const L = layout();
@@ -409,8 +415,9 @@ const VisionEditor = (() => {
       const find = async () => {
         out.innerHTML = "";
         out.append(h("div", { class: "help" }, "Looking for bad takes, filler words and long pauses…"));
+        const used = optsNow();   // Apply must use the same settings: cut ids depend on them
         try {
-          const r = await API.cleanupFind(pid, tid, optsNow());
+          const r = await API.cleanupFind(pid, tid, used);
           out.innerHTML = "";
           if (r.note) out.append(h("div", { class: "help mb-8" }, "ℹ " + r.note));
           if (!r.cuts.length) { out.append(h("div", { class: "help" }, "Nothing to clean up — nice!")); return; }
@@ -431,7 +438,7 @@ const VisionEditor = (() => {
               const ids = boxes.filter(([, b]) => b.checked).map(([id]) => id);
               if (!ids.length) return toast("Nothing ticked.", "");
               try {
-                const res = await API.cleanupApply(pid, tid, optsNow(), ids);
+                const res = await API.cleanupApply(pid, tid, used, ids);
                 loadFrom(res.timeline); draw(); seek(0, false);
                 side.innerHTML = "";
                 toast(`Cleaned up: ${res.applied} cut(s). Undo with “Reset to AI edit” or edit the clips.`, "success");
@@ -465,7 +472,7 @@ const VisionEditor = (() => {
       draw();
       seek(0, false);
     }).catch(() => seek(0, false));
-    return { isDirty: () => dirty, stop: pause };
+    return { isDirty: () => dirty, stop: () => { pause(); cancelAnimationFrame(raf); [vMain, vBroll, vPreview].forEach(v => v.pause()); } };
   }
 
   return { mount };
