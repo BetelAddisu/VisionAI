@@ -299,3 +299,6 @@ includes posting status + a polite failure for a not-connected account.
 - Fresh-context review of posting: 10 findings, all fixed (details in PRD 07 "What was built").
   Most important: an interrupted upload is never repeated automatically (it could post twice);
   wording corrected — YouTube *locks* uploads from unaudited projects to Private. 137 tests pass.
+- Windows CI caught a real race: simultaneous timeline saves could fail with "database is locked"
+  (SQLite WAL: a read-then-write transaction can't upgrade after another write). Fixed with
+  BEGIN IMMEDIATE for read-modify-write; stress test 160 concurrent saves + 90 writes: 0 errors.

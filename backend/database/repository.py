@@ -567,7 +567,7 @@ class Repository:
 
     def update_timeline_hints(self, timeline_id: str, **hints) -> dict[str, Any] | None:
         """Merge values into the timeline's stored hints (e.g. its colour grade)."""
-        with _HINTS_LOCK, self.db.transaction() as conn:
+        with _HINTS_LOCK, self.db.transaction(immediate=True) as conn:
             row = conn.execute("SELECT timeline_json FROM timelines WHERE id = ?;",
                                (timeline_id,)).fetchone()
             if not row:

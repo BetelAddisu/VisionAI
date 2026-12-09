@@ -73,10 +73,15 @@ class Database:
             pass
 
     @contextmanager
-    def transaction(self) -> Iterator[sqlite3.Connection]:
-        """Context manager yielding a connection inside a transaction."""
+    def transaction(self, immediate: bool = False) -> Iterator[sqlite3.Connection]:
+        """Context manager yielding a connection inside a transaction.
+
+        ``immediate=True`` takes the write lock at the start (waiting up to the busy
+        timeout). Use it for read-modify-write: a deferred transaction that reads
+        first and writes later fails with "database is locked" if another
+        connection wrote in between (SQLite WAL snapshot rule)."""
         conn = self.connection
-        conn.execute("BEGIN;")
+        conn.execute("BEGIN IMMEDIATE;" if immediate else "BEGIN;")
         try:
             yield conn
             conn.execute("COMMIT;")
