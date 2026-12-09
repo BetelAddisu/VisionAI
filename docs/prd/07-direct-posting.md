@@ -35,7 +35,7 @@ connected with a "Connect" button (sign-in in the browser). Nothing is stored on
 2. YouTube (long + Shorts).  3. Instagram Reels + Facebook Page.  4. TikTok drafts.
 5. Fallback for any platform: "manual upload pack" (file + caption copied to clipboard + opens
    the platform's upload page).
-Tests with mocked platform APIs (no real posting in CI); Betel tests real posting on his PC.
+Tests with mocked platform APIs (no real posting in CI); Betel tests real posting on their PC.
 
 ## Questions for Betel
 1. Which accounts do you have? YouTube channel; TikTok; Instagram **professional** account linked
