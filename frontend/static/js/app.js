@@ -1298,10 +1298,25 @@
         h("div", { class: "field" }, h("label", {}, "Title"), titleIn),
         h("div", { class: "field" }, h("label", {}, "Description / caption"), capIn),
         h("div", { class: "list" }, ...rows.map(r => r.el)),
+        h("div", { class: "grid grid-3 mt-8" },
+          h("div", { class: "field" }, h("label", {}, "When"),
+            h("select", { class: "select", id: "po-when", onchange: (ev) => {
+              document.getElementById("po-at").style.display = ev.target.value === "later" ? "block" : "none";
+              document.getElementById("po-when-help").style.display = ev.target.value === "later" ? "block" : "none";
+            } }, h("option", { value: "now" }, "Post now"), h("option", { value: "later" }, "Schedule for later"))),
+          h("div", { class: "field" }, h("label", {}, " "),
+            h("input", { class: "input", type: "datetime-local", id: "po-at", style: "display:none" }))),
+        h("div", { class: "help", id: "po-when-help", style: "display:none" },
+          "YouTube posts set to Public are uploaded now and YouTube makes them public at that time by itself — your computer can be off. ",
+          "Everything else waits in VisionAI and goes out at that time if VisionAI is running (keep the black window open). ",
+          "If VisionAI is closed then, the post goes out the next time you open it. Personal-account posting (upload page) can't be scheduled."),
         h("button", { class: "btn mt-8", onclick: () => doPost(pid, rows) }, "Post selected"),
       ),
       out,
-      h("div", { class: "card" }, h("div", { class: "card-title" }, "Posting history"), h("div", { id: "po-history" })),
+      h("div", { class: "card" }, h("div", { class: "card-title" }, "Scheduled posts"), h("div", { id: "po-scheduled" })),
+      h("div", { class: "card" }, h("div", { class: "card-title" }, "Posting history"),
+        h("div", { class: "help mb-8" }, "For YouTube uploads, “Results” reads the views and where viewers stopped watching, and shows what was on screen at that moment."),
+        h("div", { id: "po-history" })),
     );
     tlSel.onchange = async () => {
       if (!tlSel.value) return;
@@ -1312,6 +1327,70 @@
       } catch (e) { toast(e.message, "error"); }
     };
     loadPostHistory(pid);
+    loadScheduled(pid);
+  }
+
+  async function loadScheduled(pid) {
+    const el = document.getElementById("po-scheduled");
+    if (!el) return;
+    try {
+      const list = await API.publishScheduled(pid);
+      el.innerHTML = "";
+      if (!list.length) { el.append(h("div", { class: "muted" }, "Nothing scheduled.")); return; }
+      el.append(h("div", { class: "list" }, ...list.map(s => h("div", { class: "list-row" },
+        h("div", {}, h("div", { class: "primary" }, `${s.destination} · ${s.title || s.file}`),
+          h("div", { class: "secondary" }, `Goes out ${new Date(s.run_after).toLocaleString()} (${s.visibility}) — VisionAI must be running then`)),
+        h("button", { class: "btn btn-sm btn-ghost", onclick: async () => {
+          if (!confirm("Cancel this scheduled post?")) return;
+          try { await API.cancelJob(pid, s.job_id); toast("Scheduled post cancelled", "success"); loadScheduled(pid); }
+          catch (e) { toast(e.message, "error"); }
+        } }, "Cancel")))));
+    } catch (e) { el.textContent = e.message; }
+  }
+
+  function retentionChart(r) {
+    const W = 560, H = 160, pad = 28;
+    const pts = r.curve || [];
+    if (!pts.length) return h("div", { class: "help" }, r.note || "No retention data yet.");
+    const max = Math.max(1, ...pts.map(p => p.watch));
+    const xy = pts.map(p => [pad + p.ratio * (W - pad - 8), H - pad - (p.watch / max) * (H - pad - 8)]);
+    const ns = "http://www.w3.org/2000/svg";
+    const svg = document.createElementNS(ns, "svg");
+    svg.setAttribute("viewBox", `0 0 ${W} ${H}`); svg.setAttribute("style", "width:100%;max-width:640px");
+    const mk = (tag, attrs) => { const e = document.createElementNS(ns, tag); Object.entries(attrs).forEach(([k, v]) => e.setAttribute(k, v)); svg.append(e); return e; };
+    mk("line", { x1: pad, y1: H - pad, x2: W - 8, y2: H - pad, stroke: "#555" });
+    mk("line", { x1: pad, y1: 8, x2: pad, y2: H - pad, stroke: "#555" });
+    mk("polyline", { points: xy.map(p => p.join(",")).join(" "), fill: "none", stroke: "#4f9cf9", "stroke-width": 2 });
+    const lbl = (x, y, t, anchor = "middle") => { const e = mk("text", { x, y, fill: "#9aa3b2", "font-size": 10, "text-anchor": anchor }); e.textContent = t; };
+    lbl(pad - 4, 12, `${Math.round(max * 100)}%`, "end"); lbl(pad - 4, H - pad, "0%", "end");
+    lbl(pad, H - 10, "0:00"); lbl(W - 12, H - 10, fmtTime(r.duration || 0));
+    (r.biggest_drops || []).forEach(d => {
+      const x = pad + (r.duration ? d.time / r.duration : 0) * (W - pad - 8);
+      mk("line", { x1: x, y1: 8, x2: x, y2: H - pad, stroke: "#ef4444", "stroke-dasharray": "3 3" });
+    });
+    return svg;
+  }
+
+  async function showResults(pid, p, box) {
+    box.innerHTML = ""; box.append(h("div", { class: "help" }, "Reading results from YouTube…"));
+    try {
+      const r = await API.publishResults(pid, p.id);
+      box.innerHTML = "";
+      const stat = (label, v, unit = "") => h("div", {}, h("div", { class: "stat-label" }, label),
+        h("div", { style: "font-weight:600" }, v == null ? "—" : `${v}${unit}`));
+      box.append(
+        h("div", { class: "grid grid-4 mb-8" },
+          stat("Views", r.views), stat("Average watched", r.average_view_percent, "%"),
+          stat("Still watching after 3 s", r.kept_after_3s, "%"), stat("After 30 s", r.kept_after_30s, "%")),
+        retentionChart(r),
+        ...(r.biggest_drops || []).map(d => h("div", { class: "help mt-8" },
+          `▼ ${d.lost}% left around ${fmtTime(d.time)}`,
+          d.on_screen && d.on_screen.section ? ` (${d.on_screen.section})` : "",
+          d.on_screen && d.on_screen.main ? ` — on screen: ${d.on_screen.broll ? d.on_screen.broll + " (B-roll) over " : ""}${d.on_screen.main}` : "",
+          d.on_screen && d.on_screen.saying ? ` — saying: “${d.on_screen.saying}”` : "")),
+        r.matched_edit ? null : h("div", { class: "help mt-8" }, "This file wasn't matched to an edit (rendered before VisionAI kept that link), so drops can't show what was on screen."),
+        r.note ? h("div", { class: "help mt-8" }, r.note) : null);
+    } catch (e) { box.innerHTML = ""; box.append(h("div", { class: "help", style: "color:var(--red)" }, e.message)); }
   }
 
   async function doPost(pid, rows) {
@@ -1323,10 +1402,21 @@
     if (!chosen.length) return toast("Tick at least one platform", "error");
     const modeOf = (r) => document.getElementById(`po-mode-${r.dest}`).value;
     const visOf = (r) => document.getElementById(`po-vis-${r.dest}`).value;
+    let scheduleAt = "";
+    if (document.getElementById("po-when").value === "later") {
+      const v = document.getElementById("po-at").value;
+      if (!v) return toast("Choose the date and time to post", "error");
+      const when = new Date(v);
+      if (isNaN(when) || when < new Date(Date.now() + 2 * 60000)) return toast("Choose a time at least a few minutes from now", "error");
+      scheduleAt = when.toISOString();
+      if (chosen.some(r => modeOf(r) === "assisted")) {
+        toast("Personal-account posting opens the upload page, so it can't be scheduled — those rows are skipped.", "");
+      }
+    }
     const goingPublic = chosen.filter(r => modeOf(r) !== "assisted" && visOf(r) === "public").map(r => r.dest);
-    if (goingPublic.length && !confirm(`This will post PUBLICLY to: ${goingPublic.join(", ")}.\n\nContinue?`)) return;
+    if (goingPublic.length && !confirm(`This will post PUBLICLY to: ${goingPublic.join(", ")}${scheduleAt ? ` on ${new Date(scheduleAt).toLocaleString()}` : ""}.\n\nContinue?`)) return;
     // Everything that needs the click itself happens first, before any waiting:
-    const assistedRows = chosen.filter(r => modeOf(r) === "assisted");
+    const assistedRows = scheduleAt ? [] : chosen.filter(r => modeOf(r) === "assisted");
     const fullCaption = [title, caption].filter(Boolean).join("\n\n");
     let copied = false;
     if (assistedRows.length) {
@@ -1351,12 +1441,17 @@
       try {
         await API.publishPost(pid, { destination: r.dest, export_path: file, title, caption, tags,
           visibility: document.getElementById(`po-vis-${r.dest}`).value,
-          account_id: mode.replace(/^api:/, ""), thumbnail_export_path: r.dest.startsWith("youtube") ? thumb : "" });
+          account_id: mode.replace(/^api:/, ""), thumbnail_export_path: r.dest.startsWith("youtube") ? thumb : "",
+          schedule_at: scheduleAt });
         queued++;
       } catch (e) { toast(`${r.dest}: ${e.message}`, "error"); }
     }
-    if (queued) { toast(`Uploading to ${queued} platform(s) in the background…`, "success"); watchPosts(pid); }
+    if (queued) {
+      toast(scheduleAt ? `Scheduled ${queued} post(s) for ${new Date(scheduleAt).toLocaleString()}` : `Uploading to ${queued} platform(s) in the background…`, "success");
+      watchPosts(pid);
+    }
     loadPostHistory(pid);
+    loadScheduled(pid);
   }
 
   function watchPosts(pid) {
@@ -1364,7 +1459,9 @@
       if (!document.getElementById("po-history")) return stopPolling();
       try {
         const jobs = await API.listJobs(pid);
-        const active = jobs.filter(j => j.job_type === "publish" && ["pending", "running"].includes(j.status));
+        const nowIso = new Date().toISOString();
+        const active = jobs.filter(j => j.job_type === "publish" && (j.status === "running" ||
+          (j.status === "pending" && (!j.run_after || j.run_after <= nowIso))));
         const out = document.getElementById("po-out");
         if (out) out.textContent = active.length ? `Uploading… ${active.length} post(s) in progress (big files take a while).` : "";
         loadPostHistory(pid);
@@ -1387,6 +1484,12 @@
           h("div", { class: "secondary" }, `${new Date(p.created_at).toLocaleString()} · ${p.message || ""}`)),
         h("div", { class: "btn-row" },
           badge(p.status.replace(/_/g, " "), p.status === "failed" ? "red" : p.status === "published" ? "green" : "amber"),
+          p.remote_id && /^youtube/.test(p.destination) ? h("button", { class: "btn btn-sm btn-secondary", onclick: (ev) => {
+            const row = ev.target.closest(".list-row");
+            let box = row.nextElementSibling;
+            if (!box || !box.classList.contains("results-box")) { box = h("div", { class: "results-box card" }); row.after(box); }
+            showResults(pid, p, box);
+          } }, "Results") : null,
           p.url ? h("a", { class: "btn btn-sm btn-secondary", href: p.url, target: "_blank", rel: "noopener" }, "Open") : null)))));
     } catch (e) { el.textContent = e.message; }
   }

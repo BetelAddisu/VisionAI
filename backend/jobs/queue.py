@@ -28,8 +28,12 @@ class JobQueue:
     def list(self, project_id: str, status: str | None = None) -> list[dict[str, Any]]:
         return self.repo.list_jobs(project_id, status=status)
 
-    def cancel(self, job_id: str) -> None:
-        self.repo.update_job(job_id, status="cancelled")
+    def cancel(self, job_id: str) -> bool:
+        """Cancel a job that hasn't started. A running job can't be stopped halfway
+        (an upload may already be on the platform), so it is left alone."""
+        cur = self.repo.execute(
+            "UPDATE jobs SET status = 'cancelled' WHERE id = ? AND status = 'pending';", (job_id,))
+        return bool(getattr(cur, "rowcount", 0))
 
 
 def queue_for(ctx: ProjectContext) -> JobQueue:

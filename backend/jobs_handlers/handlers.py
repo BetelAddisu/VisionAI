@@ -159,7 +159,8 @@ def handle_publish(job: dict, ctx) -> None:
     req = PostRequest(destination=p["destination"], file_path=p["file_path"],
                       visibility=p.get("visibility", ""), account_id=p.get("account_id", ""),
                       title=p.get("title", ""), caption=p.get("caption", ""),
-                      tags=p.get("tags") or [], thumbnail_path=p.get("thumbnail_path", ""))
+                      tags=p.get("tags") or [], thumbnail_path=p.get("thumbnail_path", ""),
+                      publish_at=p.get("publish_at", ""))
     try:
         result = run_post(req)
     except PlatformError as exc:

@@ -418,13 +418,14 @@ class Repository:
 
     # ---- Jobs -----------------------------------------------------------
     def create_job(self, *, project_id: str, job_type: str, video_id: str | None = None,
-                   payload: dict | None = None) -> str:
+                   payload: dict | None = None, run_after: str | None = None) -> str:
+        """``run_after`` (UTC ISO time) keeps the job waiting until then (scheduled posts)."""
         jid = _uuid()
         self.db.execute(
             """INSERT INTO jobs (id, project_id, video_id, job_type, status, progress,
-               payload, created_at) VALUES (?,?,?,?,?,?,?,?);""",
+               payload, created_at, run_after) VALUES (?,?,?,?,?,?,?,?,?);""",
             (jid, project_id, video_id, job_type, "pending", 0,
-             json.dumps(payload or {}), _now()),
+             json.dumps(payload or {}), _now(), run_after),
         )
         return jid
 
@@ -465,8 +466,9 @@ class Repository:
     def claim_next_job(self, project_id: str, *, only_type: str | None = None,
                        exclude_type: str | None = None) -> dict[str, Any] | None:
         """Atomically claim the next pending job (optionally of / not of one type)."""
-        sql = "SELECT * FROM jobs WHERE project_id = ? AND status = 'pending'"
-        params: list[Any] = [project_id]
+        sql = ("SELECT * FROM jobs WHERE project_id = ? AND status = 'pending' "
+               "AND (run_after IS NULL OR run_after <= ?)")
+        params: list[Any] = [project_id, _now()]
         if only_type:
             sql += " AND job_type = ?"
             params.append(only_type)

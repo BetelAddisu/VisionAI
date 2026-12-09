@@ -67,6 +67,10 @@ def post(req: PostRequest) -> PostResult:
     body = {"snippet": {"title": title or "Video", "description": description,
                         "tags": clean_tags(req.tags), "categoryId": "22"},
             "status": {"privacyStatus": req.visibility, "selfDeclaredMadeForKids": False}}
+    if req.publish_at:
+        # YouTube's own schedule: uploaded private now, public at that time (PC can be off).
+        body["status"]["privacyStatus"] = "private"
+        body["status"]["publishAt"] = req.publish_at
     size = os.path.getsize(req.file_path)
     init = request("POST", UPLOAD, retries=0, headers={
         "Authorization": f"Bearer {access_token('youtube')}", "X-Upload-Content-Type": "video/mp4",
@@ -95,7 +99,10 @@ def post(req: PostRequest) -> PostResult:
     vid = video["id"]
     reported = ((video.get("status") or {}).get("privacyStatus")) or req.visibility
     msg = f"Uploaded to YouTube (requested: {req.visibility}; YouTube reports: {reported})."
-    if req.visibility != "private":
+    if req.publish_at:
+        msg = (f"Uploaded to YouTube as Private; YouTube will make it public at {req.publish_at} "
+               "(UTC) by itself — your computer can be off. " + LOCK_NOTE)
+    elif req.visibility != "private":
         msg += " " + LOCK_NOTE
     if req.thumbnail_path and os.path.exists(req.thumbnail_path):
         ext = os.path.splitext(req.thumbnail_path)[1].lower()

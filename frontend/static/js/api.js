@@ -129,6 +129,8 @@ const API = (() => {
     publishPost: (pid, body) => req(`/projects/${pid}/publish`, { method: "POST", body }),
     publishAssisted: (pid, body) => req(`/projects/${pid}/publish/assisted`, { method: "POST", body }),
     publishHistory: (pid) => req(`/projects/${pid}/publish/history`),
+    publishScheduled: (pid) => req(`/projects/${pid}/publish/scheduled`),
+    publishResults: (pid, publishId) => req(`/projects/${pid}/publish/${publishId}/results`, { method: "POST" }),
 
     // Colour grading
     looks: () => req("/color/looks"),

@@ -27,7 +27,9 @@ GRAPH = "v24.0"  # Meta Graph API version (each version is supported ~2 years)
 
 SCOPES = {
     "youtube": ["https://www.googleapis.com/auth/youtube.upload",
-                "https://www.googleapis.com/auth/youtube.readonly"],
+                "https://www.googleapis.com/auth/youtube.readonly",
+                # Read your own videos' statistics and retention ("Learn from results").
+                "https://www.googleapis.com/auth/yt-analytics.readonly"],
     "meta": ["pages_show_list", "pages_read_engagement", "pages_manage_posts",
              "business_management", "instagram_basic", "instagram_content_publish"],
     # video.upload = send to drafts; video.publish = direct post (needs TikTok's audit

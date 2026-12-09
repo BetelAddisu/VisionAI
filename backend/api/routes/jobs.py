@@ -21,7 +21,10 @@ def list_jobs(status: str | None = None,
 @router.post("/projects/{project_id}/jobs/{job_id}/cancel")
 def cancel_job(job_id: str,
                ctx: ProjectContext = Depends(get_project_context)) -> dict:
-    JobQueue(ctx.repo).cancel(job_id)
+    if not JobQueue(ctx.repo).cancel(job_id):
+        from fastapi import HTTPException
+        raise HTTPException(status_code=409, detail="This job has already started (or finished) "
+                                                    "and can't be cancelled.")
     return {"cancelled": True, "job_id": job_id}
 
 

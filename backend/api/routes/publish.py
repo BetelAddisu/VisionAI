@@ -93,6 +93,27 @@ class PostBody(BaseModel):
     caption: str = ""
     tags: list[str] = []
     thumbnail_export_path: str = ""
+    schedule_at: str = ""             # ISO time with timezone; empty = post now
+
+
+def _schedule(value: str):
+    """A future UTC time from the browser's ISO string, or None for 'post now'."""
+    from datetime import datetime, timedelta, timezone
+    if not value:
+        return None
+    try:
+        when = datetime.fromisoformat(value.replace("Z", "+00:00"))
+    except ValueError as exc:
+        raise HTTPException(status_code=400, detail="Invalid schedule time.") from exc
+    if when.tzinfo is None:
+        raise HTTPException(status_code=400, detail="The schedule time needs a time zone.")
+    when = when.astimezone(timezone.utc).replace(microsecond=0)
+    now = datetime.now(timezone.utc)
+    if when < now + timedelta(minutes=2):
+        raise HTTPException(status_code=400, detail="Choose a time at least a few minutes from now.")
+    if when > now + timedelta(days=180):
+        raise HTTPException(status_code=400, detail="Schedule at most 6 months ahead.")
+    return when
 
 
 def _export_file(ctx, rel: str) -> Path:
@@ -116,12 +137,38 @@ def post(body: PostBody, ctx: ProjectContext = Depends(get_project_context),
     req = PostRequest(destination=body.destination, file_path=str(video),
                       visibility=body.visibility, account_id=body.account_id, title=body.title,
                       caption=body.caption, tags=body.tags, thumbnail_path=thumb)
+    when = _schedule(body.schedule_at)
+    publish_at, run_after, how = "", None, "now"
+    if when is not None:
+        if req.destination in ("youtube", "youtube_shorts") and req.visibility == "public":
+            # YouTube schedules it itself: upload now, public at that time.
+            publish_at = when.isoformat().replace("+00:00", "Z")
+            how = "youtube"
+        else:
+            # Waits in VisionAI's queue; sent at that time if VisionAI is running.
+            run_after = when.isoformat()
+            how = "visionai"
     job_id = ctx.repo.create_job(project_id=ctx.project_id, job_type="publish", payload={
         "destination": req.destination, "file_path": req.file_path, "visibility": req.visibility,
         "account_id": req.account_id, "title": req.title, "caption": req.caption,
-        "tags": req.tags, "thumbnail_path": req.thumbnail_path})
+        "tags": req.tags, "thumbnail_path": req.thumbnail_path, "publish_at": publish_at,
+        "scheduled_for": when.isoformat() if when else ""}, run_after=run_after)
     container.worker.start_background()
-    return {"job_id": job_id, "visibility": req.visibility}
+    return {"job_id": job_id, "visibility": req.visibility, "scheduled": how,
+            "scheduled_for": when.isoformat() if when else ""}
+
+
+@router.get("/projects/{project_id}/publish/scheduled")
+def scheduled(ctx: ProjectContext = Depends(get_project_context)) -> list[dict]:
+    """Posts waiting for their time (cancel with the jobs cancel route)."""
+    out = []
+    for j in ctx.repo.list_jobs(ctx.project_id, status="pending", limit=200):
+        if j["job_type"] == "publish" and j.get("run_after"):
+            p = j.get("payload") or {}
+            out.append({"job_id": j["id"], "destination": p.get("destination"),
+                        "title": p.get("title", ""), "file": Path(p.get("file_path", "")).name,
+                        "visibility": p.get("visibility"), "run_after": j["run_after"]})
+    return sorted(out, key=lambda x: x["run_after"])
 
 
 class AssistBody(BaseModel):
@@ -149,3 +196,20 @@ def assisted(body: AssistBody, ctx: ProjectContext = Depends(get_project_context
 def history(ctx: ProjectContext = Depends(get_project_context)) -> list[dict]:
     from backend.publish.service import history as h
     return h(ctx)
+
+
+@router.post("/projects/{project_id}/publish/{publish_id}/results")
+def results(publish_id: str, ctx: ProjectContext = Depends(get_project_context)) -> dict:
+    """Read a posted YouTube video's statistics + retention and match drops to the edit."""
+    from backend.publish.net import PlatformError
+    from backend.publish.results import results_for
+    try:
+        return results_for(ctx, publish_id)
+    except PlatformError as exc:
+        raise HTTPException(status_code=400, detail=str(exc)) from exc
+
+
+@router.get("/projects/{project_id}/results/benchmarks")
+def result_benchmarks(ctx: ProjectContext = Depends(get_project_context)) -> dict:
+    from backend.publish.results import benchmarks
+    return {"benchmarks": benchmarks(ctx)}

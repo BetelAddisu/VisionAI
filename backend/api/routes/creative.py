@@ -54,7 +54,13 @@ def analyze_edit_route(timeline_id: str,
     record = ctx.repo.get_timeline(timeline_id)
     if not record:
         raise HTTPException(status_code=404, detail="Timeline not found")
-    return analyze_edit(Timeline.from_record(record), ctx).to_dict()
+    report = analyze_edit(Timeline.from_record(record), ctx).to_dict()
+    # Your own posted videos' real results, next to the estimate.
+    from backend.publish.results import benchmark_notes, benchmarks
+    b = benchmarks(ctx)
+    report["personal"] = b
+    report["notes"] = list(report.get("notes") or []) + benchmark_notes(b)
+    return report
 
 
 ALLOWED_IMAGE = {".jpg", ".jpeg", ".png", ".webp", ".bmp"}

@@ -29,6 +29,7 @@ class PostRequest:
     tags: list[str] = field(default_factory=list)
     thumbnail_path: str = ""
     mode: str = "api"                # api | assisted (personal accounts: open upload page)
+    publish_at: str = ""             # YouTube only: UTC ISO time YouTube makes it public
 
     def __post_init__(self):
         opts = VISIBILITY.get(self.destination, [])
