@@ -281,3 +281,10 @@ planner default grade, inspiration colour profile, UI "Colour grading" panel (Ex
 - **Multiple videos:** every video in the folder and its subfolders is included automatically.
 - **API keys:** there are exactly two key fields (Gemini, Groq), both in Settings; other pages only
   mention keys in help text. Asked Betel for a screenshot if a third key field was seen.
+
+## 2026-12-09 — Direct posting requested (PRD 07 draft)
+Betel asked to post the finished versions directly from VisionAI without quality loss. Research
+(official TikTok/Meta/Google docs + guides, 9 Dec 2026): YouTube and TikTok restrict unreviewed apps
+to private posts (TikTok's "send to drafts" path avoids that); Instagram needs a professional
+account linked to a Facebook Page; Facebook allows Pages only. Plan + questions in
+docs/prd/07-direct-posting.md; building starts after Betel's answers.
