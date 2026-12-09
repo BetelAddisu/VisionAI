@@ -320,3 +320,22 @@ ideas to improve the product.
   animated captions; learning from real YouTube results. Each needs a PRD + approval.
 - Found while checking docs against code: no retry button for a failed video analysis (re-index
   only re-analyses changed files) — listed as a small fix in ROADMAP, not changed.
+
+## 2026-12-09 — M9 (PRD 08): closing the gaps — built
+Betel: "You can build the parts that you found as that you were behind on." Plan in
+docs/prd/08-closing-the-gaps.md; details in its "What was built".
+- Word timings + kept fillers in speech-to-text; timeline editor with live player (trim, reorder,
+  delete, replace, find-a-shot, undo, save, reset to AI edit, exact preview); Clean up (bad takes,
+  fillers, repeats, pauses); 5 animated caption styles with safe zones; scheduled posts (YouTube
+  publishAt / VisionAI queue) with cancel; YouTube results (retention, drops matched to what was on
+  screen, personal benchmarks in the edit check); Retry for failed analysis; unsigned Mac test build.
+- Verified: 156 tests; real faster-whisper end-to-end clean-up; Playwright runs of the editor and
+  the Post page (no console errors except the expected "YouTube not connected").
+- Fixes found while testing: subtitles of a sentence split by a removed pause; marker names after
+  editing; retry with force on an already-pending job; two takes inside one Whisper segment;
+  "dirty" state after undoing everything; wall-of-text captions; cancel of a running upload.
+- Decisions: results only for YouTube (TikTok/Instagram analytics need audited apps); scheduled
+  YouTube Public uses YouTube's own timer so the PC can be off; Mac build doesn't bundle ffmpeg
+  (Homebrew) and isn't signed (signing costs money).
+- Needs Betel: reconnect YouTube (+ enable YouTube Analytics API) for results; try the editor and
+  Clean up on real footage; one scheduled post; optional Mac test; merge decision.

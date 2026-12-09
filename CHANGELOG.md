@@ -4,6 +4,19 @@ What changed, in plain words. Full detail: [PROGRESS.md](PROGRESS.md).
 "Branch" = on `claude/affectionate-johnson-kyptbn`, not merged into `main` yet.
 
 ## Unreleased (branch, waiting for Betel's test)
+- **Timeline editor** in the browser: player with B-roll and live captions, trim / reorder /
+  delete / replace clips and B-roll, find-a-shot, undo, save, **Reset to AI edit**, **Exact
+  preview** (quick half-size render).
+- **Clean up** talking videos: bad takes (keeps the last), "um/uh", repeated words, long pauses —
+  a tick-list you approve. Speech-to-text now keeps each word's time and the filler words.
+- **Animated captions**: Classic, Bold, Karaoke, Pop, Minimal, inside each platform's safe zone.
+- **Scheduled posts** (YouTube Public uses YouTube's own timer) with cancel; cancel no longer
+  touches a post that is already uploading.
+- **Results**: YouTube views, watch time and retention chart; the biggest drops show what was on
+  screen; your averages feed the virality check of new edits. Needs the YouTube Analytics API
+  and reconnecting YouTube once.
+- **Retry** button for a failed video analysis, and *Analyze again from scratch*.
+- **Mac test build** (unsigned, needs `brew install ffmpeg`).
 - **Docs:** user guide, architecture, troubleshooting, market research and ideas, this changelog,
   docs index.
 - **Direct posting** to YouTube (long + Shorts), TikTok (drafts or direct), Instagram Reels and

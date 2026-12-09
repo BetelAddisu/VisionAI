@@ -86,4 +86,41 @@ Multi-camera, speaker identification, stock footage, TikTok/Instagram analytics,
 re-edits automatically from results (results inform; you decide).
 
 ## What was built
-(filled in when done)
+Built 9 Dec 2026 on branch `claude/affectionate-johnson-kyptbn` (not merged). 156 tests pass.
+
+1. **Word timings** — `transcript_segments.words` (migration 0005), faster-whisper
+   `word_timestamps` + filler prompt, Groq `timestamp_granularities[]=word`;
+   `backend/timeline/words.py` estimates word times for older transcripts (marked estimated).
+2. **Clean-up** — `backend/creative/cleanup.py`: bad takes (same opening words or ≥ 80 % similar
+   within 25 s, keep the last; sentences split by punctuation or > 0.9 s gaps so two takes in one
+   Whisper segment are still found), fillers (strong mode adds "like", "you know", …), repeated
+   words/phrases, long pauses. The server finds the cuts again on Apply and uses only the ticked
+   ones. Checked with real faster-whisper on generated speech: bad take, "um", repeat and a pause
+   found; 12.9 s → 8.3 s.
+3. **Animated captions** — `backend/export/captions.py`: Classic, Bold, Karaoke, Pop, Minimal;
+   Pillow draws one PNG per caption event, overlaid with a concat image track (works with the
+   bundled ffmpeg). Long sentences are split into phrases.
+4. **Editor + player** — `frontend/static/js/editor.js`, `backend/timeline/editing.py`,
+   routes `PUT …/edit`, `…/reset`, `…/cleanup(/apply)`, `…/preview(-file)`, `GET …/videos/{vid}/media`
+   (Range requests). The AI version is kept as `original` for Reset; markers keep their names;
+   B-roll stays inside the edit without overlaps. Exact preview = half-size ultrafast render in
+   `cache/previews/`. Tested in a real browser (Playwright): play, captions, B-roll, move/undo,
+   clean-up, add from search, save, exact preview, reset.
+5. **Results** — `backend/publish/results.py`, table `renders` (timeline snapshot per render) and
+   `video_results`; YouTube Analytics v2 totals + `audienceWatchRatio` curve; biggest drops with
+   what was on screen; kept after 3 s / 30 s; personal benchmarks added to the edit virality notes.
+   Needs the `yt-analytics.readonly` scope → **YouTube must be reconnected once**. Not tested with a
+   real account (cloud session).
+6. **Scheduling** — `jobs.run_after`; YouTube + Public uses `status.publishAt` (YouTube publishes
+   by itself); everything else waits in VisionAI's queue (app must be running). 2 minutes to
+   180 days ahead, time zone required. Scheduled list with Cancel; a job that already started can't
+   be cancelled (409) — this also fixed cancel marking a running upload as cancelled.
+7. **Retry** — `POST …/videos/{vid}/retry?force=`; Retry on failed jobs, *Analyze / retry* and
+   *Analyze again from scratch* on the video page (replaces the old blocking "Analyze now").
+   **Mac test build** — `.github/workflows/mac-app.yml` (macos-latest, Apple silicon): tests,
+   PyInstaller, self-check, smoke test, unsigned `VisionAI-mac` zip. ffmpeg from Homebrew (the
+   launcher adds Homebrew folders to PATH). The `macos-14` runner was retired, so the job uses
+   `macos-latest`.
+
+Not done (still open in the roadmap): on-screen hook text, calendar view, results for
+TikTok/Instagram (their analytics APIs need audited apps), calibration with a public dataset.

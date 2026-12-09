@@ -38,6 +38,17 @@ What to expect:
 - Daily quota is limited (default 10,000 units; an upload uses a large part — see the
   **Quotas** page in the Cloud Console).
 
+### Results (YouTube Analytics)
+To see views, watch time and the retention chart under **Post → Results**:
+1. In the same Google project: **APIs & Services → Library** → enable **YouTube Analytics API** (free).
+2. In VisionAI **Settings**, press **Disconnect** and then **Connect** for YouTube once, and allow
+   the new "View YouTube Analytics reports" permission. (Accounts connected before 9 Dec 2026
+   don't have it yet.)
+
+Scheduling a **Public** YouTube post uses YouTube's own *publish at* time, so it goes public even
+if your computer is off. Until your Google project passes the audit, YouTube keeps such uploads
+Private, so scheduled-public only works after the audit.
+
 ## Instagram (professional account) and Facebook Page — one Meta app
 
 Requirements: a **Facebook Page**, and for Instagram an Instagram **professional** account
@@ -91,3 +102,4 @@ in your browser and shows the video in File Explorer — drag it in and paste (C
 - "This sign-in link expired" → click Connect again (links last 15 minutes).
 - "redirect_uri mismatch" → the address in the developer app must match Settings exactly.
 - An upload failed → see **Post → Posting history** for the platform's message.
+- **Results** says "not allowed" (401/403) → enable the YouTube Analytics API and reconnect (above).

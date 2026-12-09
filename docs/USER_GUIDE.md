@@ -33,6 +33,14 @@ Open a video to see its **transcript** and **What VisionAI sees** (descriptions 
 picture — this is how B-roll without speech becomes searchable). Added new videos to the
 folder? Press **Index footage** again (only new or changed videos are analysed).
 
+Did a video fail (red **failed** job)? Press **Retry** on the job, or open the video and press
+**Analyze / retry**. **Analyze again from scratch** re-does every step (for example after
+adding a Groq key or changing the speech model).
+
+Speech-to-text keeps the time of every word and keeps "um"/"uh" on purpose, so the clean-up
+below can find them. (Videos analysed before 9 Dec 2026 only have sentence times; VisionAI
+estimates word times for them — press *Analyze again from scratch* for exact ones.)
+
 ## 3. Score your story — *Story & Virality*
 
 Paste your idea, script or story, pick the platform and press **Score my story**. You get a
@@ -63,11 +71,30 @@ structure, then deletes the uploaded video (only the style numbers are kept). **
 planner** applies it. **Make shorts** cuts your long talking videos into vertical Shorts
 from their strongest moments.
 
-## 6. Check the timeline — *Timeline*
+## 6. Watch and edit the timeline — *Timeline*
 
 **Build** the timeline from a plan. Tracks: **V1** main clips (talking), **V2** B-roll
-cut-aways. **Check virality of this edit** reviews hook speed, pacing, length, captions and
-variety. **Publishing kit** writes titles, description, hashtags, YouTube chapters and a
+cut-aways. Opening a timeline shows the **editor**:
+
+- **Player** — press play to watch the edit straight away, with B-roll cut-aways and live
+  captions (the word being spoken is highlighted). Click the track bar to jump.
+- **Main clips** — change the in/out times (trim), move a clip up or down, delete it, or
+  press ▶ to play from there.
+- **B-roll** — change where a cut-away starts and how long it is, **Replace** it, or delete it.
+- **Find a shot** — search your footage and add the result to the end, as B-roll at the
+  playhead, or as a replacement.
+- **Undo**, **Save**, and **Reset to AI edit** (brings back VisionAI's original version).
+- **Clean up** (talking videos) — finds **bad takes** (a sentence you said again: the last
+  take is kept), **filler words** ("um", "uh"; tick *also remove "like", "you know"* for more),
+  **repeated words** and **long pauses** (slider). Everything is a tick-list: untick what you
+  want to keep, then **Apply**. Undo works afterwards.
+- **Exact preview** — renders a quick half-size version with the real grade, captions and
+  music, so you see exactly what the final file will look like. Use it if the browser can't
+  play your camera's format (VisionAI says so).
+
+**Check virality of this edit** reviews hook speed, pacing, length, captions and variety —
+and, once you have posted videos and fetched their results, compares the edit with **your
+own** numbers. **Publishing kit** writes titles, description, hashtags, YouTube chapters and a
 pinned comment.
 
 ## 7. Grade and export — *Export & Render*
@@ -86,10 +113,15 @@ Renders, the Resolve XML and the CapCut pack all use the saved grade.
 ### Outputs
 | Button | You get | Use it for |
 |---|---|---|
-| **Render MP4** | finished video, 1080×1920 vertical or 1920×1080, burned-in subtitles with a highlighted key word, optional music (quieter under speech) | posting directly |
+| **Render MP4** | finished video, 1080×1920 vertical or 1920×1080, burned-in captions in the chosen style, optional music (quieter under speech) | posting directly |
 | **DaVinci XML** | timeline with V1, V2, A1, section markers, platform frame size | *File → Import → Timeline…* in Resolve (free or Studio) |
 | **CapCut pack** | numbered trimmed clips, `BROLL_at_…` cut-aways, `subtitles.srt`, instructions | CapCut can't import other editors' projects, so you rebuild quickly from these |
 | **Subtitles (.srt)** | subtitle file | Resolve, CapCut, YouTube |
+
+**Caption style** (next to Render): *Classic* (sentences, key word highlighted), *Bold*
+(2–3 big words at a time), *Karaoke* (the spoken word lights up), *Pop* (one word at a time
+with a small pop), *Minimal* (small, low). Each style sits inside the platform's safe zone so
+the app buttons don't cover it.
 
 Download everything from **Your files**.
 
@@ -120,6 +152,24 @@ Good to know:
   Page; personal profiles use assisted posting.
 - A post that was interrupted (computer off, app closed) is **never repeated
   automatically** — check the platform, then post again if needed.
+
+### Schedule a post
+Set **When** to **Schedule** and pick a date and time (at least 2 minutes ahead, at most 180
+days). Scheduled posts are listed under **Scheduled posts**, where you can **Cancel** them
+until they start.
+- **YouTube + Public**: the video is uploaded now as Private and **YouTube itself** makes it
+  public at that time — your computer can be off.
+- **Everything else**: VisionAI posts at that time, so **VisionAI must be running then**. If it
+  was closed, the post goes out the next time you open VisionAI.
+- Assisted (personal account) rows can't be scheduled.
+
+### See how a video did — *Results*
+In the post history, press **Results** on a YouTube post: views, watch time, average % watched,
+how many viewers were still there after 3 s and 30 s, and a **retention chart**. The biggest
+drops say **what was on screen** at that moment (which clip, which words), so you know what
+to cut next time. These numbers also feed the virality check of your next edits.
+Needs a one-time step — see [POSTING_SETUP.md](POSTING_SETUP.md#results-youtube-analytics).
+YouTube needs a day or two before the first numbers appear.
 
 ## Settings
 

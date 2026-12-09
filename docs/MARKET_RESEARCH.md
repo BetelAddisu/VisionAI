@@ -117,8 +117,8 @@ Facebook Pages from your own computer, Public/Private/Draft per post, no re-comp
 2. Captions are functional, not "TikTok-flashy" (no animated word-by-word templates).
 3. No bad-take or filler-word removal.
 4. Virality score is a rule-based estimate; it never learns from your real results.
-5. No scheduling.
-6. Windows only as a packaged app (Mac runs from source).
+5. No scheduling. *(Built 9 Dec in PRD 08.)*
+6. Windows only as a packaged app (Mac runs from source). *(Unsigned Mac test build added 9 Dec.)*
 7. Slower than cloud tools on a small laptop; first run downloads ~640 MB of models.
 8. Not yet tested by a real user end-to-end (Resolve import, real posting).
 
@@ -130,7 +130,7 @@ All of these can be done with free tools and free APIs.
 | # | Idea | Why | Impact | Effort |
 |---|---|---|---|---|
 | 1 | **Preview player + simple timeline editor** — watch the planned edit in the browser, drag to reorder, trim, swap a B-roll clip | The biggest gap vs every competitor; makes every other feature easier to trust | ★★★★★ | Large |
-| 2 | **Bad-take + filler-word remover** — detect repeated sentences (keep the last), "um/uh/like", long pauses; one "Clean up" button | Huge time saver for talking videos (Gling/Descript's core) — we already have word timings from Whisper | ★★★★★ | Medium |
+| 2 | **Bad-take + filler-word remover** — detect repeated sentences (keep the last), "um/uh/like", long pauses; one "Clean up" button | Huge time saver for talking videos (Gling/Descript's core) — needs word timings from Whisper (added in PRD 08) | ★★★★★ | Medium |
 | 3 | **Animated captions** — word-by-word pop, active-word colour, a few templates (Bold, Minimal, Karaoke), safe zones per platform | What makes Shorts look "pro"; Submagic charges for this alone | ★★★★☆ | Medium |
 | 4 | **Learn from my results** — after posting, read YouTube Analytics (free, with sign-in): retention curve, where viewers left, which thumbnail won in Test & Compare; feed back into the virality score | Turns an estimate into *your* channel's model; no competitor in our price range does this locally | ★★★★★ | Medium–Large |
 | 5 | **Clip gallery for Shorts** — show each suggested Short as a playable card with its score, "approve / reject / adjust" | Matches the Opus Clip experience people expect | ★★★★☆ | Medium |

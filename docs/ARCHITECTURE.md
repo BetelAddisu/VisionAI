@@ -51,27 +51,31 @@ folder of videos
 |---|---|---|
 | `backend/config/` | Settings (pydantic-settings) from `config/default.yaml` + `VISIONAI_CONFIG`; per-user data dir on Windows (`%LOCALAPPDATA%\VisionAI`) | `settings.py` |
 | `backend/core/` | Projects: create/list/delete, `ProjectContext` | `project_manager.py` |
-| `backend/database/` | SQLite connection (WAL, `transaction(immediate=True)`), migrations `0001`–`0004`, repository | `connection.py`, `repository.py`, `migrations/` |
+| `backend/database/` | SQLite connection (WAL, `transaction(immediate=True)`), migrations `0001`–`0005` (0005: word timings, `jobs.run_after`, `renders`, `video_results`), repository | `connection.py`, `repository.py`, `migrations/` |
 | `backend/indexing/` | Find videos, metadata, hashes, thumbnails; enqueue analysis for new/changed files | `indexer.py` |
 | `backend/pipeline/` | Analysis orchestrator and stages | `stages/{scenes,audio,audio_analysis,transcription,frames,quality,visual,embeddings}.py` |
 | `backend/ai/` | Provider interfaces and implementations; Gemini client; ONNX CLIP; HTTP helper with quota cooldown | `speech/`, `vision/`, `embedding/`, `planner/`, `gemini.py`, `clip_model.py`, `http.py` |
 | `backend/search/` | Query parsing, keyword/semantic/visual search, ranking | `engine.py`, `query_parser.py`, `ranking.py` |
 | `backend/planner/` | Grounded edit planning, platform rules (lengths, aspect), editing rules | `planner.py`, `platform_rules.py`, `editing_rules.py` |
-| `backend/timeline/` | Timeline model, builder, validator, subtitles | `builder.py`, `models.py`, `validator.py`, `subtitles.py` |
-| `backend/creative/` | Virality estimate, thumbnails, style templates, shorts, publishing kit, colour grading | `virality.py`, `thumbnails.py`, `style.py`, `shorts.py`, `publish.py`, `color.py` |
-| `backend/export/` | Resolve XML, SRT, MP4 render (one- or two-pass), fonts, proxies | `xml_generator.py`, `davinci.py`, `render.py`, `srt.py` |
-| `backend/publish/` | OAuth (PKCE where supported), token store, platform uploaders, assisted posting, service | `oauth.py`, `store.py`, `youtube.py`, `meta.py`, `tiktok.py`, `assisted.py`, `service.py`, `net.py` |
+| `backend/timeline/` | Timeline model, builder, validator, subtitles; manual editing (layout, save/reset keeping the AI original, subtitles rebuilt from word timings); word timings (real or estimated) | `builder.py`, `models.py`, `validator.py`, `subtitles.py`, `editing.py`, `words.py` |
+| `backend/creative/` | Virality estimate, thumbnails, style templates, shorts, publishing kit, colour grading, clean-up (bad takes, fillers, repeats, pauses) | `virality.py`, `thumbnails.py`, `style.py`, `shorts.py`, `publish.py`, `color.py`, `cleanup.py` |
+| `backend/export/` | Resolve XML, SRT, MP4 render (one- or two-pass, `preview` quality = half size), animated captions (Pillow PNG per caption event, 5 styles, safe zones), fonts, proxies | `xml_generator.py`, `davinci.py`, `render.py`, `captions.py`, `srt.py` |
+| `backend/publish/` | OAuth (PKCE where supported), token store, platform uploaders, assisted posting, service | `oauth.py`, `store.py`, `youtube.py`, `meta.py`, `tiktok.py`, `assisted.py`, `service.py`, `net.py`, `results.py` (YouTube Analytics: totals, retention, what was on screen, personal benchmarks) |
 | `backend/jobs/` + `jobs_handlers/` | Job queue (atomic claim), worker lanes, recovery of interrupted jobs | `queue.py`, `worker.py`, `handlers.py` |
 | `backend/api/` | FastAPI app, middleware, routes | `app.py`, `routes/*.py` |
 | `backend/utils/` | ffmpeg helpers (cuts, silence, loudness), Unicode-safe image IO, Windows short paths | `media_tools.py`, `imageio.py`, `video.py` |
-| `backend/launcher.py` | What `VisionAI.exe` runs: free port 12000–12049, bundled ffmpeg, opens browser, `--self-check` | |
-| `frontend/static/` | Single-page UI, no build step | `index.html`, `js/app.js`, `js/api.js`, `css/app.css` |
-| `packaging/` | PyInstaller spec, launcher entry, end-to-end smoke test, `START_HERE.txt` | |
+| `backend/launcher.py` | What `VisionAI.exe` / the Mac app runs: free port 12000–12049, bundled ffmpeg (Windows) or Homebrew ffmpeg (macOS), opens browser, `--self-check` | |
+| `frontend/static/` | Single-page UI, no build step | `index.html`, `js/app.js`, `js/api.js`, `js/editor.js` (timeline editor + player), `css/app.css` |
+| `packaging/` | PyInstaller spec, launcher entry, end-to-end smoke test, `START_HERE.txt`, `START_HERE_MAC.txt` | |
 
 ## 4. Background jobs
 
 - Jobs live in each project's SQLite DB (`jobs` table). Types: `index`, `analyze_video`,
   `plan`, `render`, `capcut`, `publish`.
+- A job with `run_after` (scheduled post) is not claimed before that time. Only jobs that
+  haven't started can be cancelled.
+- A finished (non-preview) render is recorded in `renders` with a copy of its timeline, so a
+  posted file can be traced back to what was on screen when fetching results.
 - The worker claims jobs atomically. The **heavy lane** runs one job at a time (target laptop:
   i3, 12 GB RAM); the **network lane** runs uploads so a long upload does not block analysis.
 - On start, interrupted jobs are put back in the queue — **except `publish`**, which is marked
@@ -93,8 +97,9 @@ folder of videos
 ```
 <data dir>/                         %LOCALAPPDATA%\VisionAI\data on the Windows app, ./data from source
   projects/<project id>/database.sqlite   per-project DB (videos, scenes, transcript, visual,
-                                          embeddings, plans, timelines, jobs, styles, publish history)
-  projects/<project id>/cache/            thumbnails, audio, frames, analysis cache
+                                          embeddings, word timings, plans, timelines, jobs, styles,
+                                          publish history, renders, video results)
+  projects/<project id>/cache/            thumbnails, audio, frames, analysis cache, previews/
   projects/<project id>/exports/          renders, XML, SRT, CapCut packs, LUTs, thumbnails
   cache/  models/  logs/application.log
   secrets.json  connections.json
@@ -106,11 +111,15 @@ All routes are under `/api` (see `backend/api/routes/`). Grouped:
 
 - **Projects:** `GET/POST /projects`, `GET/DELETE /projects/{id}`, `POST /projects/{id}/index`
 - **Videos:** `GET /projects/{id}/videos`, `GET …/videos/{vid}`, `POST …/videos/{vid}/analyze`,
+  `POST …/videos/{vid}/retry?force=`, `GET …/videos/{vid}/media` (Range),
   `GET …/videos/{vid}/{transcript,scenes,visual}`, `GET …/visual/{segment}/keyframe`
 - **Jobs:** `GET …/jobs`, `GET …/jobs/{job}`, `POST …/jobs/{job}/cancel`, `POST …/jobs/run`
 - **Search:** `POST …/search`
 - **Planner:** `POST …/plan`, `GET …/plans`, `GET …/plans/{session}`
 - **Timelines:** `GET/POST …/timelines`, `GET …/timelines/{tid}`, `POST …/timelines/{tid}/{analyze,export,export-srt,render,capcut,publish-kit}`
+- **Editing:** `PUT …/timelines/{tid}/edit`, `POST …/timelines/{tid}/reset`,
+  `POST …/timelines/{tid}/cleanup`, `POST …/timelines/{tid}/cleanup/apply`,
+  `POST …/timelines/{tid}/preview`, `GET …/timelines/{tid}/preview-file`, `GET /caption-styles`
 - **Colour:** `GET /color/looks`, `GET/PUT …/timelines/{tid}/grade`,
   `POST …/timelines/{tid}/color/{recommend,preview,lut}`, `GET/POST …/luts`
 - **Creative:** `POST …/story/analyze`, `POST …/thumbnails`, `POST …/inspiration`,
@@ -118,7 +127,8 @@ All routes are under `/api` (see `backend/api/routes/`). Grouped:
 - **Exports:** `GET …/exports`, `GET …/exports/download`
 - **Posting:** `GET /publish/status`, `GET /publish/connect/{platform}`,
   `GET /publish/oauth/{platform}/callback`, `POST /publish/disconnect/{platform}`,
-  `POST …/publish`, `POST …/publish/assisted`, `GET …/publish/history`
+  `POST …/publish` (optional `schedule_at`), `POST …/publish/assisted`, `GET …/publish/history`,
+  `GET …/publish/scheduled`, `POST …/publish/{publish_id}/results`, `GET …/results/benchmarks`
 - **Settings:** `GET /settings/app`, `GET /settings/providers`, `GET/PUT /settings/keys`,
   `POST /settings/keys/{name}/test`, `GET/PUT …/settings` (per project), `GET /platforms`
 
@@ -126,7 +136,7 @@ All routes are under `/api` (see `backend/api/routes/`). Grouped:
 
 ## 8. Testing
 
-`python -m pytest tests/ -q` — 137 tests, no network: `tmp_settings` isolates data in a temp
+`python -m pytest tests/ -q` — 156 tests, no network: `tmp_settings` isolates data in a temp
 folder and sets speech/vision/visual search/LLM to `none`; visual tests use a stub CLIP;
 posting tests use fake platform servers. Test videos are generated with ffmpeg in
 `tests/conftest.py`.
@@ -134,12 +144,13 @@ posting tests use fake platform servers. Test videos are generated with ffmpeg i
 | Folder | Files |
 |---|---|
 | `tests/unit/` | cloud_providers, creative, embedding_provider, planner_rules, query_parser, ranking, timeline |
-| `tests/integration/` | analysis_pipeline, color, exports, frontend, indexing, inspiration_and_tools, jobs, planner_timeline_export, publish, review_fixes, search, visual |
+| `tests/integration/` | analysis_pipeline, color, exports, frontend, indexing, editing, inspiration_and_tools, jobs, planner_timeline_export, publish, review_fixes, schedule_results, search, visual |
 | `tests/e2e/` | api_workflow |
 
 The Windows workflow (`.github/workflows/windows-app.yml`) runs the tests on Windows, builds
 the app with PyInstaller, runs `VisionAI.exe --self-check`, and runs `packaging/smoke_test.py`
-end to end from folders with accented names.
+end to end from folders with accented names. The Mac workflow (`.github/workflows/mac-app.yml`)
+does the same on macOS with Homebrew ffmpeg and uploads an unsigned `VisionAI-mac` zip.
 
 ## 9. Not testable from a cloud session
 

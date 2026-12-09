@@ -24,15 +24,24 @@ An AI assistant for making videos. Point it at a folder of footage and it:
 - **cuts Shorts automatically** from long talking videos (the strongest moments), removes
   pauses, follows faces when making vertical videos, highlights key words in captions, adds
   your own background music (quieter under speech) and writes titles, descriptions,
-  hashtags and YouTube chapters.
+  hashtags and YouTube chapters;
+- **lets you watch and fix the edit in the browser** — a player with live captions, trim, reorder,
+  delete or swap clips and B-roll, undo, reset to the AI's version, and an exact quick preview;
+- **cleans up talking videos** — bad takes (keeps the last), "um/uh", repeated words and long
+  pauses, as a tick-list you approve;
+- **animated captions** — Classic, Bold, Karaoke (spoken word lights up), Pop, Minimal — inside each
+  platform's safe zone;
+- **schedules posts** and **learns from your results** — YouTube retention chart with what was on
+  screen when viewers left, fed back into the virality check of your next edits.
 
 It runs on your own computer. AI works offline out of the box; free cloud AI (Google Gemini,
 Groq) can be switched on with a key for smarter results.
 
-> **Status (9 Dec 2026):** all features above are built and tested automatically (137 tests,
-> plus an end-to-end test of the Windows app on Windows). Still to be checked by a person:
-> importing the XML into DaVinci Resolve, real footage on the target laptop, and posting with
-> real accounts. Direct posting is on the development branch, not yet merged into `main`.
+> **Status (9 Dec 2026):** all features above are built and tested automatically (156 tests,
+> plus end-to-end tests of the packaged app on Windows and macOS). Still to be checked by a
+> person: importing the XML into DaVinci Resolve, real footage on the target laptop, the editor
+> with real footage, and posting/results with real accounts. Posting, the editor, clean-up,
+> captions, scheduling and results are on the development branch, not yet merged into `main`.
 >
 > **Docs:** [User guide](docs/USER_GUIDE.md) · [Troubleshooting](docs/TROUBLESHOOTING.md) ·
 > [Posting setup](docs/POSTING_SETUP.md) · [Changelog](CHANGELOG.md) ·
@@ -57,6 +66,13 @@ The first analysis downloads free offline AI models once (~640 MB: speech ~460 M
 image ~155 MB, text ~23 MB). Projects, exports and models live in
 `%LOCALAPPDATA%\VisionAI` (paste that into the Explorer address bar).
 
+## Mac (test build)
+
+GitHub → **Actions** → **Mac app** → newest green run → download **VisionAI-mac**. Install ffmpeg
+once with `brew install ffmpeg`, unzip, then right-click **VisionAI** → *Open* → *Open* (the app
+is not signed). Details in `START_HERE.txt` inside the zip. Data lives in
+`~/Library/Application Support/VisionAI`.
+
 ### Run from source instead (Windows, macOS, Linux)
 
 Needs Python 3.11+ and ffmpeg (`winget install Gyan.FFmpeg` on Windows,
@@ -74,11 +90,11 @@ Download the code (**Code → Download ZIP**), unzip, then double-click
 | 3 | **Story & Virality** | Paste your story/script, pick the platform, **Score my story**. Every weak point comes with a concrete fix. **Plan an edit from this story →** carries it to the planner. |
 | 4 | **Search** | e.g. "where I talk about pricing" or "sunset over the city". Results say whether they match what is *spoken* or what is *on screen*. |
 | 5 | **AI Planner** | Brief + optional story + platform + length (`30s`, `1:30`, `8 minutes`; blank = platform default) + **Edit style** (your inspirations or presets). With a story, the edit follows it beat by beat. Missing footage is listed, never invented. |
-| 6 | **Timeline** | Build the timeline, see tracks (V1 main, V2 B-roll), **Check virality of this edit** (hook speed, pacing, length, captions, variety), **Publishing kit** (titles, description, hashtags, YouTube chapters, pinned comment). |
-| 7 | **Export & Render** | **Render MP4** for any platform (1080×1920 vertical or 1920×1080, subtitles with a highlighted key word, optional background music), **DaVinci XML**, **CapCut pack**, **Subtitles (.srt)**; download files from "Your files". |
+| 6 | **Timeline** | Build the timeline and **edit it**: player with live captions, trim / reorder / delete / replace clips and B-roll, find-a-shot, undo, **Reset to AI edit**, **Clean up** (bad takes, fillers, pauses), **Exact preview**. **Check virality of this edit** (hook speed, pacing, length, captions, variety), **Publishing kit** (titles, description, hashtags, YouTube chapters, pinned comment). |
+| 7 | **Export & Render** | **Render MP4** for any platform (1080×1920 vertical or 1920×1080, captions in 5 styles, optional background music), **DaVinci XML**, **CapCut pack**, **Subtitles (.srt)**; download files from "Your files". |
 | 7b | **Colour grading** (in Export & Render) | Open *Colour grading* on a timeline: **Suggest a grade**, change look/strength/sliders, add your LUT, **Preview before / after**, **Save grade**, **Download LUT for Resolve / CapCut**. Renders, the XML export and the CapCut pack all use the saved grade. |
 | 8 | **Thumbnails** | Title (+ optional inspiration image) → 1-6 thumbnails from your best frames (faces, sharp, well lit), copying the inspiration's layout and colours. |
-| 9 | **Post** | Tick platforms; each row picks the matching render, the account and who can see it; title/caption come from the publishing kit. Connected accounts upload in the background; personal accounts open the upload page for you. Setup: [docs/POSTING_SETUP.md](docs/POSTING_SETUP.md). |
+| 9 | **Post** | Tick platforms; each row picks the matching render, the account and who can see it; title/caption come from the publishing kit. **Post now or schedule.** Connected accounts upload in the background; personal accounts open the upload page for you. **Results** shows YouTube views and the retention chart. Setup: [docs/POSTING_SETUP.md](docs/POSTING_SETUP.md). |
 | — | **Settings** | Paste free API keys; connect posting accounts; see which AI engine each feature uses right now. |
 
 **DaVinci Resolve (free or Studio):** *File → Import → Timeline…* → choose the `.xml`.
@@ -124,16 +140,18 @@ backend/
                      (MiniLM), LLM (Gemini/Groq/OpenAI-compatible), clip_model, http
   search/            spoken + on-screen search, ranking
   planner/           brief/story -> edit plan; platform_rules (YouTube/Shorts/Reels/TikTok)
-  timeline/          plan -> timeline (V1/V2, markers, subtitles)
-  export/            DaVinci XML, SRT, MP4 render, CapCut pack, fonts
-  creative/          virality estimate, thumbnails, style learning, shorts, publishing kit, colour
-  publish/           posting: OAuth, YouTube, TikTok, Instagram/Facebook, assisted posting
+  timeline/          plan -> timeline (V1/V2, markers, subtitles), editing, word timings
+  export/            DaVinci XML, SRT, MP4 render, animated captions, CapCut pack, fonts
+  creative/          virality estimate, thumbnails, style learning, shorts, publishing kit, colour,
+                     clean-up (bad takes, fillers, pauses)
+  publish/           posting: OAuth, YouTube, TikTok, Instagram/Facebook, assisted posting,
+                     results (YouTube Analytics)
   jobs/ jobs_handlers/ background jobs (index, analyze, plan, render, capcut, publish)
   api/               web API (all routes under /api)
   launcher.py        what VisionAI.exe runs
 frontend/static/     browser UI (plain HTML/CSS/JS, no build step)
-packaging/           PyInstaller recipe, end-to-end smoke test, START_HERE.txt
-.github/workflows/   Windows build + test
+packaging/           PyInstaller recipe, end-to-end smoke test, START_HERE(_MAC).txt
+.github/workflows/   Windows and Mac builds + tests
 docs/                user guide, architecture, troubleshooting, posting setup, roadmap,
                      market research, PRDs (index: docs/README.md)
 00-…13-*.md          original design documents (August 2026, historical)
@@ -157,11 +175,15 @@ Rules for AI coding sessions: [CLAUDE.md](CLAUDE.md).
 - The DaVinci XML has not yet been imported into a real copy of Resolve (needs a person).
 - Posting has been tested against simulated platforms only; real-account sign-in is still to be
   tested. More fixes: [docs/TROUBLESHOOTING.md](docs/TROUBLESHOOTING.md).
-- No video preview or timeline editing inside the app yet (planned — see the roadmap).
+- The editor's player plays the original files; formats browsers can't play (e.g. HEVC, ProRes)
+  need **Exact preview**. Editing is clip-level (trim, order, B-roll), not frame-by-frame.
+- Scheduled posts (except YouTube Public) need VisionAI running at that time.
+- Results come from YouTube only (TikTok/Instagram analytics need audited apps).
 - A true Resolve *plugin* needs paid Resolve Studio; the free version imports the XML.
 - Vertical renders follow the biggest face; shots without a detectable face are centre-cropped.
 - TikTok/Instagram/Telegram links can't be read directly (their terms forbid outside
   downloaders) — save the video and upload the file. YouTube links need a Gemini key.
 - Offline visual tags are basic; Gemini descriptions are much better.
 - The virality score is an estimate from known retention patterns, not a prediction.
-- The Windows app is not code-signed (SmartScreen warning on first run).
+- The Windows and Mac apps are not code-signed (warning on first run). The Mac test build needs
+  `brew install ffmpeg` and has not been tried by a person yet.

@@ -10,7 +10,7 @@
 | See the plan and what's next | [ROADMAP.md](ROADMAP.md) |
 | Compare with other tools / ideas | [MARKET_RESEARCH.md](MARKET_RESEARCH.md) |
 | Understand the code | [ARCHITECTURE.md](ARCHITECTURE.md) · [AGENTS.md](../AGENTS.md) · rules [CLAUDE.md](../CLAUDE.md) |
-| Read a feature's design (PRD) | [prd/](prd/) — 01 visual understanding · 02 platforms & exports · 03 virality & thumbnails · 04 Windows app · 05 inspiration & creative tools · 06 colour grading · 07 direct posting |
+| Read a feature's design (PRD) | [prd/](prd/) — 01 visual understanding · 02 platforms & exports · 03 virality & thumbnails · 04 Windows app · 05 inspiration & creative tools · 06 colour grading · 07 direct posting · 08 editor, clean-up, captions, results, scheduling |
 
 The files `00-overview.md` … `13-roadmap.md` in the repository root are the **original design
 documents from August 2026**. They are kept for history; the app has moved on since (B-roll
