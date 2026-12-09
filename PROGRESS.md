@@ -302,3 +302,21 @@ includes posting status + a polite failure for a not-connected account.
 - Windows CI caught a real race: simultaneous timeline saves could fail with "database is locked"
   (SQLite WAL: a read-then-write transaction can't upgrade after another write). Fixed with
   BEGIN IMMEDIATE for read-modify-write; stress test 160 concurrent saves + 90 writes: 0 errors.
+
+## 2026-12-09 — Documentation pass + market research
+Betel asked for documentation work while they find time to test, plus research on the market and
+ideas to improve the product.
+- New docs: docs/USER_GUIDE.md (every page step by step), docs/TROUBLESHOOTING.md,
+  docs/ARCHITECTURE.md (modules, jobs, security, storage, full API list, tests),
+  docs/MARKET_RESEARCH.md, docs/README.md (index; root 00–13 marked historical), CHANGELOG.md.
+- Fixed outdated docs: AGENTS.md test list and API surface; README status, links, layout,
+  limitations; ROADMAP "Needs Betel" (posting test, merge decision) and "Next".
+- Market research (public pages, prices approximate): Opus Clip/Vizard/Klap/Submagic (Shorts
+  clippers, ~$12–29/month, free tiers watermarked), Eddie AI/Jumper/Cutback (assistant editors;
+  Jumper's Resolve link needs Studio), Gling/FireCut/AutoPod/Descript (clean-up), Resolve/Premiere/
+  CapCut, YouTube Test & Compare/1of10/vidIQ, Buffer/Metricool. VisionAI's niche: free, local, the
+  whole chain incl. B-roll understanding, story scoring, grading and posting, with free Resolve.
+- Top ideas (ranked in ROADMAP): preview player + timeline editor; bad-take/filler clean-up;
+  animated captions; learning from real YouTube results. Each needs a PRD + approval.
+- Found while checking docs against code: no retry button for a failed video analysis (re-index
+  only re-analyses changed files) — listed as a small fix in ROADMAP, not changed.

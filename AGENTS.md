@@ -1,7 +1,7 @@
 # VisionAI — Repository Knowledge
 
 ## Overview
-Local-first AI video post-production assistant for DaVinci Resolve. Python/FastAPI backend, SQLite database, vanilla JS frontend (no build step).
+Local-first AI video assistant (understand footage → story/virality → plan → edit → grade → render → post), with exports to DaVinci Resolve and CapCut. Python/FastAPI backend, SQLite database, vanilla JS frontend (no build step).
 
 ## Architecture
 - `backend/config/` — Settings (pydantic-settings), YAML config loading
@@ -36,17 +36,21 @@ Local-first AI video post-production assistant for DaVinci Resolve. Python/FastA
 Target: Intel Core i3-7020U, 12GB RAM, Intel UHD 620, HDD. Default: 1 heavy AI job at a time, sequential pipeline stages, model unloading between stages, proxy media support.
 
 ## Testing
-- 137 tests: unit (query_parser, ranking, embedding_provider, planner_rules, timeline), integration (indexing, analysis_pipeline, search, planner_timeline_export, jobs, frontend), e2e (api_workflow)
-- Test videos generated via ffmpeg in conftest.py
-- `tmp_settings` fixture isolates data to temp dir; speech/vision/visual_search/llm = none (no network); visual tests use stub CLIP/vision
+- 137 tests, no network (`tmp_settings` fixture: temp data dir; speech/vision/visual_search/llm = none; stub CLIP; fake platform APIs for posting)
+- unit: cloud_providers, creative, embedding_provider, planner_rules, query_parser, ranking, timeline
+- integration: analysis_pipeline, color, exports, frontend, indexing, inspiration_and_tools, jobs, planner_timeline_export, publish, review_fixes, search, visual
+- e2e: api_workflow
+- Test videos generated via ffmpeg in `tests/conftest.py`
+- Windows CI (`.github/workflows/windows-app.yml`): tests on Windows, PyInstaller build, `--self-check`, `packaging/smoke_test.py`
 
 ## API Surface
-All routes under `/api`. Key endpoints:
-- Projects: CRUD + index
-- Videos: list/get/analyze + transcript/scenes
-- Jobs: list/get/cancel/run
-- Search: POST `/projects/{id}/search`
-- Planner: POST `/projects/{id}/plan`, list/get plans
-- Timeline: build/list/get + export XML + export SRT
-- Settings: app + project
-- Thumbnail: GET `/api/projects/{id}/videos/{vid}/thumbnail`
+All routes under `/api`; full grouped list in `docs/ARCHITECTURE.md` §7. Groups: projects, videos,
+jobs, search, planner, timelines (export/render/capcut/analyze/publish-kit), colour (looks, grade,
+recommend/preview/lut, luts), creative (story, thumbnails, inspiration, styles, shorts, music),
+exports, posting (`/publish/*` + per-project publish/assisted/history), settings (app, providers,
+keys, per-project), platforms.
+
+## Docs
+`docs/README.md` is the index: USER_GUIDE, ARCHITECTURE, TROUBLESHOOTING, POSTING_SETUP, ROADMAP,
+MARKET_RESEARCH, PRDs in `docs/prd/`; CHANGELOG.md and PROGRESS.md in the root. Root `00-…13-*.md`
+are the original (historical) design docs.

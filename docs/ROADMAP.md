@@ -26,14 +26,34 @@ Each milestone has a PRD in `docs/prd/`. Betel approved PRD 01 and the overall d
    media, sound and markers?
 3. Paste free Gemini + Groq keys in Settings and press *Test*.
 4. Try a real TikTok/Reels render and a CapCut pack.
+5. Posting: create the free developer apps ([POSTING_SETUP.md](POSTING_SETUP.md)), connect, post
+   one video as Private/Draft to each platform.
+6. Say whether to merge the branch (auto-index fix + posting + docs) into `main`.
 
 ## Next (proposed, not started)
-- **Beat sync**: cut on the beat of the chosen music track.
-- **Animated word-by-word captions** and on-screen hook text.
-- Per-clip manual grades and masks/qualifiers; multi-camera sync, speaker identification.
-- **Learning from results**: after publishing, read your own YouTube retention data
-  (YouTube Analytics API, free, sign-in) and show "viewers left at 0:42 — here is what was on
-  screen". Optional: calibrate the virality score with a public YouTube trending dataset
-  (< 500 MB) — Betel offered to provide one.
-- **Resolve Studio script** (only if Betel gets Studio): build the timeline inside Resolve.
-- Code signing for the `.exe` (costs money — after the grant).
+
+Ranked after the market research of 9 Dec 2026 — reasons, competitors and sources in
+[MARKET_RESEARCH.md](MARKET_RESEARCH.md). Each needs a PRD and Betel's approval first.
+
+1. **Preview player + simple timeline editor** in the browser (watch the edit, reorder, trim,
+   swap a B-roll clip). Biggest gap vs. every competitor.
+2. **Clean-up button for talking videos**: bad takes (repeated sentences → keep the last),
+   filler words ("um", "uh"), long pauses — using the word timings we already have.
+3. **Animated word-by-word captions** with a few templates and platform safe zones; on-screen
+   hook text.
+4. **Learning from results**: after publishing, read your own YouTube retention data
+   (YouTube Analytics API, free, sign-in) and show "viewers left at 0:42 — here is what was on
+   screen"; feed it back into the virality score. Optional: calibrate with a public YouTube
+   trending dataset (< 500 MB) — Betel offered to provide one.
+5. **Shorts clip gallery**: each suggested Short as a playable card with score, approve/reject.
+6. **Scheduling**: post at a chosen time (app must be running) + small calendar.
+7. **Beat sync**: cut on the beat of the chosen music track.
+8. **Free-AI fallback chain** (other free providers with your own keys before going offline).
+9. **Thumbnail/title A/B pack** ready for YouTube Test & Compare.
+10. **Idea research**: outlier videos from channels you like → story ideas to score.
+11. Per-clip manual grades and masks/qualifiers; multi-camera sync, speaker identification.
+12. Smart vertical reframe that follows objects (not only faces); free stock B-roll suggestions
+    for missing shots; Mac build.
+13. **Resolve Studio script** (only if Betel gets Studio): build the timeline inside Resolve.
+14. Retry button for a failed video analysis (small fix).
+15. Code signing for the `.exe` (costs money — after the grant).

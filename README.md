@@ -29,10 +29,15 @@ An AI assistant for making videos. Point it at a folder of footage and it:
 It runs on your own computer. AI works offline out of the box; free cloud AI (Google Gemini,
 Groq) can be switched on with a key for smarter results.
 
-> **Status (1 Dec 2026):** all features above are built and tested automatically (137 tests,
+> **Status (9 Dec 2026):** all features above are built and tested automatically (137 tests,
 > plus an end-to-end test of the Windows app on Windows). Still to be checked by a person:
-> importing the XML into DaVinci Resolve, and real footage on the target laptop.
-> History: [PROGRESS.md](PROGRESS.md) · Plan: [docs/ROADMAP.md](docs/ROADMAP.md)
+> importing the XML into DaVinci Resolve, real footage on the target laptop, and posting with
+> real accounts. Direct posting is on the development branch, not yet merged into `main`.
+>
+> **Docs:** [User guide](docs/USER_GUIDE.md) · [Troubleshooting](docs/TROUBLESHOOTING.md) ·
+> [Posting setup](docs/POSTING_SETUP.md) · [Changelog](CHANGELOG.md) ·
+> [Roadmap](docs/ROADMAP.md) · [How we compare + ideas](docs/MARKET_RESEARCH.md) ·
+> [Architecture](docs/ARCHITECTURE.md) · [all docs](docs/README.md)
 
 ---
 
@@ -121,15 +126,17 @@ backend/
   planner/           brief/story -> edit plan; platform_rules (YouTube/Shorts/Reels/TikTok)
   timeline/          plan -> timeline (V1/V2, markers, subtitles)
   export/            DaVinci XML, SRT, MP4 render, CapCut pack, fonts
-  creative/          virality estimate, thumbnails
-  jobs/ jobs_handlers/ background jobs (index, analyze, render, capcut)
+  creative/          virality estimate, thumbnails, style learning, shorts, publishing kit, colour
+  publish/           posting: OAuth, YouTube, TikTok, Instagram/Facebook, assisted posting
+  jobs/ jobs_handlers/ background jobs (index, analyze, plan, render, capcut, publish)
   api/               web API (all routes under /api)
   launcher.py        what VisionAI.exe runs
 frontend/static/     browser UI (plain HTML/CSS/JS, no build step)
 packaging/           PyInstaller recipe, end-to-end smoke test, START_HERE.txt
 .github/workflows/   Windows build + test
-docs/                roadmap and PRDs
-00-…13-*.md          original design documents
+docs/                user guide, architecture, troubleshooting, posting setup, roadmap,
+                     market research, PRDs (index: docs/README.md)
+00-…13-*.md          original design documents (August 2026, historical)
 ```
 
 ## For developers
@@ -148,6 +155,9 @@ Rules for AI coding sessions: [CLAUDE.md](CLAUDE.md).
 ## Known limitations
 
 - The DaVinci XML has not yet been imported into a real copy of Resolve (needs a person).
+- Posting has been tested against simulated platforms only; real-account sign-in is still to be
+  tested. More fixes: [docs/TROUBLESHOOTING.md](docs/TROUBLESHOOTING.md).
+- No video preview or timeline editing inside the app yet (planned — see the roadmap).
 - A true Resolve *plugin* needs paid Resolve Studio; the free version imports the XML.
 - Vertical renders follow the biggest face; shots without a detectable face are centre-cropped.
 - TikTok/Instagram/Telegram links can't be read directly (their terms forbid outside
