@@ -81,8 +81,8 @@ const API = (() => {
     keyframeUrl: (pid, sid) => `/api/projects/${pid}/visual/${sid}/keyframe`,
 
     // Render / CapCut / exports
-    renderTimeline: (pid, tid, platform, burn_subtitles, music, grade) =>
-      req(`/projects/${pid}/timelines/${tid}/render`, { method: "POST", body: { platform, burn_subtitles, music: music || null, grade: grade || null } }),
+    renderTimeline: (pid, tid, platform, burn_subtitles, music, grade, quality) =>
+      req(`/projects/${pid}/timelines/${tid}/render`, { method: "POST", body: { platform, burn_subtitles, music: music || null, grade: grade || null, quality: quality || "standard" } }),
     capcutPack: (pid, tid) => req(`/projects/${pid}/timelines/${tid}/capcut`, { method: "POST" }),
     listExports: (pid) => req(`/projects/${pid}/exports`),
     downloadUrl: (pid, path) => `/api/projects/${pid}/exports/download?path=${encodeURIComponent(path)}`,
@@ -106,6 +106,13 @@ const API = (() => {
       if (!res.ok) throw new Error(data.detail || `HTTP ${res.status}`);
       return data;
     },
+
+    // Posting
+    publishStatus: () => req("/publish/status"),
+    publishDisconnect: (platform) => req(`/publish/disconnect/${platform}`, { method: "POST" }),
+    publishPost: (pid, body) => req(`/projects/${pid}/publish`, { method: "POST", body }),
+    publishAssisted: (pid, body) => req(`/projects/${pid}/publish/assisted`, { method: "POST", body }),
+    publishHistory: (pid) => req(`/projects/${pid}/publish/history`),
 
     // Colour grading
     looks: () => req("/color/looks"),

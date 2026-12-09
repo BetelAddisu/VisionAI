@@ -105,6 +105,7 @@ def handle_render(job: dict, ctx) -> None:
                work_dir=Path(ctx.cache_path) / "render_work" / job["id"],
                burn_subtitles=bool(payload.get("burn_subtitles", True)), platform=platform,
                music_path=music_path, grade=grade, lut_path=lut,
+               quality=payload.get("quality") or "standard",
                music_volume=max(0.0, min(1.0, float(0.25 if payload.get("music_volume") is None
                                                     else payload["music_volume"]))))
     log.info("render job done", extra={"job_id": job["id"], "path": str(out)})
@@ -130,3 +131,23 @@ def handle_capcut(job: dict, ctx) -> None:
         with (out / "HOW_TO_USE_IN_CAPCUT.txt").open("a", encoding="utf-8") as f:
             f.write("\nColour grade: select all clips > Adjust > LUT > import the *_grade.cube file.\n")
     log.info("capcut job done", extra={"job_id": job["id"], "path": str(out)})
+
+
+def handle_publish(job: dict, ctx) -> None:
+    """Post a rendered video to a platform (YouTube, TikTok, Instagram, Facebook)."""
+    from backend.publish.net import PlatformError
+    from backend.publish.service import record, run_post
+    from backend.publish.types import PostRequest
+    p = job.get("payload") or {}
+    req = PostRequest(destination=p["destination"], file_path=p["file_path"],
+                      visibility=p.get("visibility", ""), account_id=p.get("account_id", ""),
+                      title=p.get("title", ""), caption=p.get("caption", ""),
+                      tags=p.get("tags") or [], thumbnail_path=p.get("thumbnail_path", ""))
+    try:
+        result = run_post(req)
+    except PlatformError as exc:
+        record(ctx, req, None, error=str(exc), job_id=job["id"])
+        raise RuntimeError(str(exc)) from exc
+    record(ctx, req, result, job_id=job["id"])
+    log.info("publish job done", extra={"job_id": job["id"], "destination": req.destination,
+                                         "status": result.status})

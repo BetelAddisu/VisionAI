@@ -16,7 +16,7 @@ Each milestone has a PRD in `docs/prd/`. Betel approved PRD 01 and the overall d
 | M3 | Platforms + exports: MP4 render, Resolve XML (audio/markers), CapCut pack | [02](prd/02-platforms-and-exports.md) | Done (1 Dec) |
 | M4 | Story/edit virality estimate + thumbnails from inspiration | [03](prd/03-virality-and-thumbnails.md) | Done (1 Dec) |
 | M5 | Windows `.exe` built and tested on GitHub | [04](prd/04-windows-app.md) | Done — see PROGRESS for the latest build |
-| M8 | Post directly to YouTube, Shorts, TikTok, Instagram Reels, Facebook | [07](prd/07-direct-posting.md) | Draft — questions for Betel |
+| M8 | Post directly to YouTube, Shorts, TikTok, Instagram Reels, Facebook | [07](prd/07-direct-posting.md) | Done (9 Dec) — waiting for Betel's real-account test |
 | M7 | Colour grading: looks, adjustments, user LUTs, clip matching, recommendation, preview, LUT export | [06](prd/06-color-grading.md) | Done (1 Dec) |
 | M6 | Video inspiration + director presets, auto Shorts, silence removal, face-following crop, key-word captions, music ducking, publishing kit | [05](prd/05-inspiration-and-creative-tools.md) | Done (1 Dec) |
 

@@ -12,6 +12,7 @@ def register_all(worker) -> None:
         handle_capcut,
         handle_index,
         handle_plan,
+        handle_publish,
         handle_render,
     )
     worker.register("index", handle_index)
@@ -19,3 +20,4 @@ def register_all(worker) -> None:
     worker.register("plan", handle_plan)
     worker.register("render", handle_render)
     worker.register("capcut", handle_capcut)
+    worker.register("publish", handle_publish)

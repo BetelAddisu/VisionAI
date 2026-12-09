@@ -17,6 +17,13 @@ from backend.config.settings import Settings, get_settings
 KNOWN_KEYS = {
     "gemini": "GEMINI_API_KEY",
     "groq": "GROQ_API_KEY",
+    # Developer-app credentials for posting (each user creates their own free app).
+    "youtube_client_id": "YOUTUBE_CLIENT_ID",
+    "youtube_client_secret": "YOUTUBE_CLIENT_SECRET",
+    "meta_app_id": "META_APP_ID",
+    "meta_app_secret": "META_APP_SECRET",
+    "tiktok_client_key": "TIKTOK_CLIENT_KEY",
+    "tiktok_client_secret": "TIKTOK_CLIENT_SECRET",
 }
 _lock = threading.Lock()
 

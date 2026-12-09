@@ -86,7 +86,7 @@
       dashboard: "Dashboard", projects: "Projects", media: "Media Library",
       search: "Search Footage", planner: "AI Planner", timeline: "Timeline",
       export: "Export & Render", settings: "Settings", story: "Story & Virality",
-      thumbnails: "Thumbnails", inspiration: "Inspiration & Shorts",
+      thumbnails: "Thumbnails", inspiration: "Inspiration & Shorts", post: "Post your videos",
     };
     viewTitle.textContent = titles[v] || v;
     render();
@@ -136,6 +136,7 @@
         case "story": renderStory(); break;
         case "thumbnails": renderThumbnails(); break;
         case "inspiration": await renderInspiration(); break;
+        case "post": await renderPost(); break;
       }
     } catch (e) {
       view.append(h("div", { class: "card" },
@@ -864,6 +865,9 @@
         ),
         h("div", { class: "grid grid-3" },
           h("div", { class: "field" }, h("label", {}, "Render for"), platformSelect(selId, tlPlatform)),
+          h("div", { class: "field" }, h("label", {}, "Quality"),
+            h("label", { class: "checkbox" }, h("input", { type: "checkbox", id: `rq-${t.id}` }),
+              "Best quality for uploading (bigger file, slower)")),
           h("div", { class: "field" }, h("label", {}, "Subtitles"),
             h("label", { class: "checkbox" },
               h("input", { type: "checkbox", id: subId, checked: hints.burn_subtitles !== false }), "Burn subtitles into the video")),
@@ -881,7 +885,7 @@
             try {
               await API.renderTimeline(pid, t.id, document.getElementById(selId).value,
                 document.getElementById(subId).checked, document.getElementById(musId).value,
-                readGrade(t.id));
+                readGrade(t.id), document.getElementById(`rq-${t.id}`).checked ? "master" : "standard");
               toast("Rendering started — it appears below when done", "success");
               watchJobs(pid);
             } catch (e) { toast(e.message, "error"); }
@@ -1212,6 +1216,159 @@
     } catch (e) { el.innerHTML = ""; toast(e.message, "error"); }
   }
 
+  // ---- POST ----
+  const DEST_ORDER = ["youtube", "youtube_shorts", "tiktok", "instagram", "facebook"];
+  const DEST_FILE_HINT = { youtube: "_youtube.", youtube_shorts: "_youtube_shorts", tiktok: "_tiktok",
+    instagram: "_instagram_reels", facebook: "_instagram_reels" };
+  const ACCOUNT_TYPE = { youtube: "channel", youtube_shorts: "channel", tiktok: "tiktok",
+    instagram: "instagram_professional", facebook: "facebook_page" };
+
+  async function renderPost() {
+    if (!requireProject()) return;
+    const pid = state.project.id;
+    let st, files = [], timelines = [];
+    try { [st, files, timelines] = await Promise.all([API.publishStatus(), API.listExports(pid), API.listTimelines(pid)]); }
+    catch (e) { view.append(h("div", { class: "card" }, e.message)); return; }
+    const videos = files.filter(f => /\.(mp4|mov)$/i.test(f.name) && f.folder === "video");
+    const thumbs = files.filter(f => /\.(jpg|jpeg|png)$/i.test(f.name) && f.folder === "thumbnails");
+    if (!videos.length) {
+      view.append(h("div", { class: "card" }, empty("🎬", "Render a video first (Export & Render → Render MP4), then come back to post it.")));
+      return;
+    }
+    const conn = st.platforms;
+    const tlSel = h("select", { class: "select", id: "po-tl" }, h("option", { value: "" }, "—"),
+      ...timelines.map(t => h("option", { value: t.id }, t.name)));
+    const titleIn = h("input", { class: "input", id: "po-title", placeholder: "Title (YouTube) / first line" });
+    const capIn = h("textarea", { class: "textarea", id: "po-caption", placeholder: "Description / caption with #hashtags" });
+    const thumbSel = h("select", { class: "select", id: "po-thumb" }, h("option", { value: "" }, "No custom thumbnail"),
+      ...thumbs.map(f => h("option", { value: f.path }, f.name)));
+    const rows = DEST_ORDER.map(dest => {
+      const d = st.destinations[dest];
+      const platform = d.connect;
+      const accounts = (conn[platform].accounts || []).filter(a => a.type === ACCOUNT_TYPE[dest]);
+      const fileSel = h("select", { class: "select", id: `po-file-${dest}` },
+        ...videos.map(f => h("option", { value: f.path }, f.name)));
+      const match = videos.find(f => f.name.includes(DEST_FILE_HINT[dest]));
+      if (match) fileSel.value = match.path;
+      const modeSel = h("select", { class: "select", id: `po-mode-${dest}` },
+        ...accounts.map(a => h("option", { value: "api:" + a.id }, `${a.name} (connected)`)),
+        h("option", { value: "assisted" }, accounts.length ? "Another / personal account (open upload page)"
+          : (dest === "instagram" || dest === "facebook" ? "Personal account (open upload page)" : "Not connected — open upload page")));
+      const visSel = h("select", { class: "select", id: `po-vis-${dest}` },
+        ...d.visibility.map(v => h("option", { value: v.id }, v.label)));
+      const note = h("div", { class: "help" });
+      const updateNote = () => {
+        const assisted = modeSel.value === "assisted";
+        visSel.disabled = assisted;
+        note.textContent = assisted ? "Copies your caption, opens the upload page and shows the file — you choose who sees it there."
+          : dest === "instagram" ? "Instagram posts follow your account's privacy (professional accounts are public)."
+          : (dest.startsWith("youtube") && visSel.value !== "private") ? "Until Google audits your app, YouTube keeps uploads private — you then click Public in YouTube Studio."
+          : (dest === "tiktok" && visSel.value !== "drafts") ? "Until TikTok audits your app, direct posts must be 'Only me' on a private account. Drafts always work."
+          : "";
+      };
+      modeSel.onchange = updateNote; visSel.onchange = updateNote; updateNote();
+      return { dest, el: h("div", { class: "list-row", style: "display:block" },
+        h("label", { class: "checkbox", style: "font-weight:600;color:var(--text)" },
+          h("input", { type: "checkbox", id: `po-on-${dest}`, checked: !!match }), d.label),
+        h("div", { class: "grid grid-3 mt-8" },
+          h("div", { class: "field" }, h("label", {}, "Video file"), fileSel),
+          h("div", { class: "field" }, h("label", {}, "Account"), modeSel),
+          h("div", { class: "field" }, h("label", {}, "Who can see it"), visSel)),
+        note) };
+    });
+    const out = h("div", { id: "po-out" });
+    view.append(
+      h("div", { class: "card" },
+        h("div", { class: "card-title" }, "Post your finished videos"),
+        h("div", { class: "help mb-16" },
+          "VisionAI uploads the rendered file itself — no extra compression. Tip: render with “Best quality for uploading”. ",
+          "Connect accounts once in Settings → Posting accounts. Personal Instagram/Facebook accounts can't be posted to by any app, so VisionAI opens the upload page for you."),
+        h("div", { class: "grid grid-3" },
+          h("div", { class: "field" }, h("label", {}, "Fill text from the publishing kit of"), tlSel),
+          h("div", { class: "field" }, h("label", {}, "Thumbnail (YouTube)"), thumbSel)),
+        h("div", { class: "field" }, h("label", {}, "Title"), titleIn),
+        h("div", { class: "field" }, h("label", {}, "Description / caption"), capIn),
+        h("div", { class: "list" }, ...rows.map(r => r.el)),
+        h("button", { class: "btn mt-8", onclick: () => doPost(pid, rows) }, "Post selected"),
+      ),
+      out,
+      h("div", { class: "card" }, h("div", { class: "card-title" }, "Posting history"), h("div", { id: "po-history" })),
+    );
+    tlSel.onchange = async () => {
+      if (!tlSel.value) return;
+      try {
+        const k = await API.publishKit(pid, tlSel.value);
+        titleIn.value = k.titles[0] || ""; capIn.value = `${k.description}\n\n${(k.hashtags || []).join(" ")}`.trim();
+        toast("Text filled in — edit it as you like", "success");
+      } catch (e) { toast(e.message, "error"); }
+    };
+    loadPostHistory(pid);
+  }
+
+  async function doPost(pid, rows) {
+    const title = document.getElementById("po-title").value.trim();
+    const caption = document.getElementById("po-caption").value.trim();
+    const thumb = document.getElementById("po-thumb").value;
+    const tags = (caption.match(/#[\p{L}\p{N}_]+/gu) || []).map(t => t.slice(1));
+    const chosen = rows.filter(r => document.getElementById(`po-on-${r.dest}`).checked);
+    if (!chosen.length) return toast("Tick at least one platform", "error");
+    let queued = 0;
+    for (const r of chosen) {
+      const mode = document.getElementById(`po-mode-${r.dest}`).value;
+      const file = document.getElementById(`po-file-${r.dest}`).value;
+      if (mode === "assisted") {
+        const win = window.open("about:blank", "_blank");   // opened on the click, so it isn't blocked
+        try {
+          const a = await API.publishAssisted(pid, { destination: r.dest, export_path: file, caption: [title, caption].filter(Boolean).join("\n\n") });
+          try { await navigator.clipboard.writeText(a.caption); } catch (e) { /* clipboard may be blocked */ }
+          if (win) win.location = a.upload_url; else window.open(a.upload_url, "_blank");
+          toast(`${r.dest}: caption copied, upload page opened. ${a.how}`, "success");
+        } catch (e) { if (win) win.close(); toast(e.message, "error"); }
+        continue;
+      }
+      try {
+        await API.publishPost(pid, { destination: r.dest, export_path: file, title, caption, tags,
+          visibility: document.getElementById(`po-vis-${r.dest}`).value,
+          account_id: mode.replace(/^api:/, ""), thumbnail_export_path: r.dest.startsWith("youtube") ? thumb : "" });
+        queued++;
+      } catch (e) { toast(`${r.dest}: ${e.message}`, "error"); }
+    }
+    if (queued) { toast(`Uploading to ${queued} platform(s) in the background…`, "success"); watchPosts(pid); }
+    loadPostHistory(pid);
+  }
+
+  function watchPosts(pid) {
+    const tick = async () => {
+      if (!document.getElementById("po-history")) return stopPolling();
+      try {
+        const jobs = await API.listJobs(pid);
+        const active = jobs.filter(j => j.job_type === "publish" && ["pending", "running"].includes(j.status));
+        const out = document.getElementById("po-out");
+        if (out) out.textContent = active.length ? `Uploading… ${active.length} post(s) in progress (big files take a while).` : "";
+        loadPostHistory(pid);
+        if (!active.length) stopPolling();
+      } catch (e) { stopPolling(); }
+    };
+    startPolling(tick); tick();
+  }
+
+  async function loadPostHistory(pid) {
+    const el = document.getElementById("po-history");
+    if (!el) return;
+    try {
+      const hist = await API.publishHistory(pid);
+      el.innerHTML = "";
+      if (!hist.length) { el.append(h("div", { class: "muted" }, "Nothing posted yet.")); return; }
+      el.append(h("div", { class: "list" }, ...hist.map(p => h("div", { class: "list-row" },
+        h("div", {},
+          h("div", { class: "primary" }, `${p.destination} · ${p.file_path.split(/[\\/]/).pop()}`),
+          h("div", { class: "secondary" }, `${new Date(p.created_at).toLocaleString()} · ${p.message || ""}`)),
+        h("div", { class: "btn-row" },
+          badge(p.status.replace(/_/g, " "), p.status === "failed" ? "red" : p.status === "published" ? "green" : "amber"),
+          p.url ? h("a", { class: "btn btn-sm btn-secondary", href: p.url, target: "_blank", rel: "noopener" }, "Open") : null)))));
+    } catch (e) { el.textContent = e.message; }
+  }
+
   // ---- STORY & VIRALITY ----
   function renderStory() {
     if (!requireProject()) return;
@@ -1331,6 +1488,7 @@
           h("a", { href: link, target: "_blank", rel: "noopener" }, link.replace("https://", ""))),
       );
     };
+    const postingCard = await postingAccountsCard();
     view.append(h("div", { class: "card" },
       h("div", { class: "card-title" }, "Free AI services (optional)"),
       h("div", { class: "help mb-16" },
@@ -1345,6 +1503,7 @@
         h("span", { class: "stage-name" }, k.replace("_", " ")),
         h("span", {}, v.available ? badge(v.engine, "green") : badge(`${v.engine} (off)`, "gray")))),
     ));
+    view.append(postingCard);
 
     view.append(
       h("div", { class: "card" },
@@ -1381,6 +1540,47 @@
       }
       view.append(card);
     }
+  }
+
+  async function postingAccountsCard() {
+    let st;
+    try { st = await API.publishStatus(); } catch (e) { return h("div", {}); }
+    const P = [
+      ["youtube", "YouTube (long videos + Shorts)", [["youtube_client_id", "Client ID"], ["youtube_client_secret", "Client secret"]], "console.cloud.google.com"],
+      ["meta", "Instagram + Facebook (one Meta app)", [["meta_app_id", "App ID"], ["meta_app_secret", "App secret"]], "developers.facebook.com"],
+      ["tiktok", "TikTok", [["tiktok_client_key", "Client key"], ["tiktok_client_secret", "Client secret"]], "developers.tiktok.com"],
+    ];
+    const card = h("div", { class: "card" },
+      h("div", { class: "card-title" }, "Posting accounts"),
+      h("div", { class: "help mb-16" },
+        "One-time setup per platform (free): create a developer app, paste its keys here, add the address below to the app, then click Connect. ",
+        h("a", { href: "https://github.com/BetelAddisu/VisionAI/blob/main/docs/POSTING_SETUP.md", target: "_blank", rel: "noopener" }, "Step-by-step guide"),
+        st.port_ok ? "" : " ⚠ Posting sign-in needs VisionAI on port 12000 — close other copies and restart it."));
+    for (const [id, label, keys, site] of P) {
+      const s = st.platforms[id];
+      const inputs = keys.map(([k, l]) => h("input", { class: "input", type: "password", id: `pk-${k}`, placeholder: `${l}${s.app_keys ? " (saved ✓)" : ""}` }));
+      card.append(h("div", { class: "list-row", style: "display:block" },
+        h("div", { class: "flex justify-between items-center" },
+          h("div", { style: "font-weight:600" }, label),
+          s.connected ? badge(`connected${s.name ? ": " + s.name : ""}`, "green") : badge("not connected", "gray")),
+        s.accounts && s.accounts.length ? h("div", { class: "help" }, "Can post to: " + s.accounts.map(a => a.name).join(", ")) : null,
+        h("div", { class: "grid grid-2 mt-8" }, ...inputs),
+        h("div", { class: "help" }, `Address to add to your ${site} app: `, h("code", {}, s.redirect_uri)),
+        h("div", { class: "btn-row mt-8" },
+          h("button", { class: "btn btn-sm btn-secondary", onclick: async () => {
+            try { for (const [k] of keys) { const v = document.getElementById(`pk-${k}`).value.trim(); if (v) await API.setKey(k, v); }
+              toast("App keys saved on this computer", "success"); render(); } catch (e) { toast(e.message, "error"); }
+          } }, "Save keys"),
+          h("button", { class: "btn btn-sm", onclick: () => {
+            if (!s.app_keys) return toast("Save the app keys first", "error");
+            window.open(`/api/publish/connect/${id}`, "_blank");
+            toast("Sign in in the new tab, then come back and refresh this page", "");
+          } }, s.connected ? "Reconnect" : "Connect"),
+          s.connected ? h("button", { class: "btn btn-sm btn-ghost", onclick: async () => {
+            await API.publishDisconnect(id); toast("Disconnected", "success"); render(); } }, "Disconnect") : null,
+          h("button", { class: "btn btn-sm btn-ghost", onclick: () => { navigator.clipboard?.writeText(s.redirect_uri); toast("Address copied", "success"); } }, "Copy address"))));
+    }
+    return card;
   }
 
   const cfgRow = (title, obj) => {

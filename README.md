@@ -15,6 +15,9 @@ An AI assistant for making videos. Point it at a folder of footage and it:
   exposure/contrast/saturation/warmth, use your own `.cube` LUTs, match clips to each other —
   or let it recommend a grade from your footage, story, style and inspiration; preview
   before/after; export the grade as a LUT for DaVinci Resolve or CapCut;
+- **posts for you** to YouTube (long + Shorts), TikTok, Instagram Reels and Facebook Pages with your
+  own free developer apps — choose Public/Unlisted/Private/Drafts per post; personal accounts get
+  assisted posting (caption copied, upload page opened, file shown) — same file, no extra compression;
 - **learns a style from an inspiration video** (a saved TikTok/Reel/Telegram/YouTube video, or
   a YouTube link) — cut rhythm, hook speed, length, captions, structure — and edits like it;
   or use a director preset (Fast TikTok, Cinematic, Documentary, Tech YouTube, Vlog, Podcast clip);
@@ -26,7 +29,7 @@ An AI assistant for making videos. Point it at a folder of footage and it:
 It runs on your own computer. AI works offline out of the box; free cloud AI (Google Gemini,
 Groq) can be switched on with a key for smarter results.
 
-> **Status (1 Dec 2026):** all features above are built and tested automatically (120 tests,
+> **Status (1 Dec 2026):** all features above are built and tested automatically (131 tests,
 > plus an end-to-end test of the Windows app on Windows). Still to be checked by a person:
 > importing the XML into DaVinci Resolve, and real footage on the target laptop.
 > History: [PROGRESS.md](PROGRESS.md) · Plan: [docs/ROADMAP.md](docs/ROADMAP.md)
@@ -70,7 +73,8 @@ Download the code (**Code → Download ZIP**), unzip, then double-click
 | 7 | **Export & Render** | **Render MP4** for any platform (1080×1920 vertical or 1920×1080, subtitles with a highlighted key word, optional background music), **DaVinci XML**, **CapCut pack**, **Subtitles (.srt)**; download files from "Your files". |
 | 7b | **Colour grading** (in Export & Render) | Open *Colour grading* on a timeline: **Suggest a grade**, change look/strength/sliders, add your LUT, **Preview before / after**, **Save grade**, **Download LUT for Resolve / CapCut**. Renders, the XML export and the CapCut pack all use the saved grade. |
 | 8 | **Thumbnails** | Title (+ optional inspiration image) → 1-6 thumbnails from your best frames (faces, sharp, well lit), copying the inspiration's layout and colours. |
-| — | **Settings** | Paste free API keys; see which AI engine each feature uses right now. |
+| 9 | **Post** | Tick platforms; each row picks the matching render, the account and who can see it; title/caption come from the publishing kit. Connected accounts upload in the background; personal accounts open the upload page for you. Setup: [docs/POSTING_SETUP.md](docs/POSTING_SETUP.md). |
+| — | **Settings** | Paste free API keys; connect posting accounts; see which AI engine each feature uses right now. |
 
 **DaVinci Resolve (free or Studio):** *File → Import → Timeline…* → choose the `.xml`.
 The timeline has V1 (main), V2 (B-roll), A1 (sound of the main clips), section markers, and

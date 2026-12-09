@@ -94,6 +94,7 @@ class RenderRequest(BaseModel):
     music: str | None = None           # a file uploaded via /music (your own track)
     music_volume: float = 0.25
     grade: dict | None = None          # colour grade; saved on the timeline when given
+    quality: str = "standard"          # standard | master (best file for uploading)
 
 
 @router.post("/projects/{project_id}/timelines/{timeline_id}/render")
@@ -108,7 +109,7 @@ def render_timeline(timeline_id: str, payload: RenderRequest,
         grade = normalize_grade(payload.grade)
         ctx.repo.update_timeline_hints(timeline_id, grade=grade)
     job_id = ctx.repo.create_job(project_id=ctx.project_id, job_type="render", payload={
-        "grade": grade,
+        "grade": grade, "quality": "master" if payload.quality == "master" else "standard",
         "timeline_id": timeline_id, "platform": payload.platform,
         "burn_subtitles": payload.burn_subtitles, "music": payload.music,
         "music_volume": payload.music_volume})

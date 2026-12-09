@@ -288,3 +288,11 @@ Betel asked to post the finished versions directly from VisionAI without quality
 to private posts (TikTok's "send to drafts" path avoids that); Instagram needs a professional
 account linked to a Facebook Page; Facebook allows Pages only. Plan + questions in
 docs/prd/07-direct-posting.md; building starts after Betel's answers.
+
+## 2026-12-09 — M8 (PRD 07): direct posting — built
+Betel: personal and professional accounts; private/drafts first; a public/private choice per post.
+Built per docs/prd/07-direct-posting.md "What was built". Decisions: personal Instagram/Facebook
+profiles have no posting API, so assisted posting (caption copied + upload page + file shown);
+safe defaults (YouTube Private, TikTok Drafts, Facebook Draft); clear messages when a platform
+keeps a post private because the app isn't audited yet. 131 tests pass; packaged smoke test
+includes posting status + a polite failure for a not-connected account.

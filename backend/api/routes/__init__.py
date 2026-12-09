@@ -7,6 +7,7 @@ from backend.api.routes import (
     jobs,
     planner,
     projects,
+    publish,
     search,
     settings as settings_routes,
     timeline,
@@ -23,3 +24,4 @@ router.include_router(timeline.router, tags=["timeline"])
 router.include_router(settings_routes.router, tags=["settings"])
 router.include_router(creative.router, tags=["creative"])
 router.include_router(color.router, tags=["color"])
+router.include_router(publish.router, tags=["publish"])

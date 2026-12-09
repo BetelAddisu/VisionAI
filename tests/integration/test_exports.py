@@ -122,7 +122,8 @@ def test_render_job_via_api(indexed_project, tmp_settings):
     assert bad.status_code == 404
     assert client.get("/api/platforms").json()[1]["id"] == "youtube_shorts"
     keys = client.get("/api/settings/keys").json()
-    assert set(keys) == {"gemini", "groq"}
+    assert {"gemini", "groq", "youtube_client_id", "meta_app_id", "tiktok_client_key"} <= set(keys)
+    assert all(set(v) == {"set", "source"} for v in keys.values())  # never the key itself
 
 
 def test_many_burned_subtitles_are_visible(timeline, tmp_path):

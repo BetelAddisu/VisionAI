@@ -1,6 +1,6 @@
 # PRD 07 — Post directly from VisionAI
 
-Status: **draft — requested by Betel (9 Dec 2026), waiting for answers to the questions below.**
+Status: **approved by Betel (9 Dec 2026) — built.** Answers: personal *and* professional accounts; private/drafts first is good; a public/private choice on every post.
 
 ## Goal
 After rendering the TikTok / Reels / Facebook / Shorts / YouTube versions, publish them from
@@ -43,3 +43,20 @@ Tests with mocked platform APIs (no real posting in CI); Betel tests real postin
 2. Is v1 OK: YouTube uploads as Private (you click Public), TikTok goes to drafts (you tap Post),
    Instagram/Facebook publish directly — and we apply for the free YouTube/TikTok audits later?
 3. Build order: all four at once, or YouTube first?
+
+## What was built (9 Dec 2026)
+- `backend/publish/`: `oauth.py` (Connect with your own app keys, localhost callback, token refresh),
+  `youtube.py` (resumable upload, Shorts tag, thumbnail, detects "kept private"), `meta.py`
+  (Instagram Reels and Facebook Page Reels/videos via resumable/streamed upload, Draft option),
+  `tiktok.py` (send to drafts, or direct post with Public/Friends/Only me; clear message when the
+  unaudited app is limited), `assisted.py` (personal accounts: copy caption, open upload page,
+  show file in Explorer), `service.py` + background job "publish" + `publish_history` table.
+- Uploads stream from disk (no whole file in memory); "Best quality for uploading" render option
+  (CRF 17, AAC 320 kbps).
+- UI: **Post** page (one row per platform: file, account, who can see it; text from the publishing
+  kit), **Settings → Posting accounts**, posting history. Guide: `docs/POSTING_SETUP.md`.
+- Verified here: 131 tests (fake platform APIs check every request, a real local HTTP server
+  checks streaming), browser test of the Post page and settings, packaged-app smoke test.
+- **To verify by Betel with real accounts:** each platform's sign-in and upload. Platform details
+  that could not be confirmed without real apps: TikTok desktop PKCE format and localhost redirect,
+  Meta localhost redirect in development mode, Instagram file-size limit.

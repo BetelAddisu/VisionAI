@@ -134,6 +134,13 @@ def subtitle_image(text: str, path: Path, width: int, vertical: bool,
     return path
 
 
+def _quality_args(quality: str) -> list[str]:
+    """'master' = best file to upload to a platform (they re-compress anyway)."""
+    if quality == "master":
+        return ["-preset", "medium", "-crf", "17", "-profile:v", "high", "-pix_fmt", "yuv420p"]
+    return ["-preset", "veryfast", "-crf", "21"]
+
+
 def _grade_for_clips(timeline: Timeline, grade: dict | None, lut_path: str | None,
                      corrections: dict | None = None):
     """Returns clip -> ',filter,filter' (colour grade incl. per-clip shot matching)."""
@@ -168,7 +175,7 @@ def build_render_command(timeline: Timeline, output: Path, *, media_info: dict[s
                          platform: str | None = None, music_path: str | None = None,
                          music_volume: float = 0.25, grade: dict | None = None,
                          lut_path: str | None = None, skip_main_grade: bool = False,
-                         corrections: dict | None = None) -> list[str]:
+                         corrections: dict | None = None, quality: str = "standard") -> list[str]:
     profile = profile_for(platform or timeline.platform)
     w, h = profile["width"], profile["height"]
     vertical = h > w
@@ -265,8 +272,9 @@ def build_render_command(timeline: Timeline, output: Path, *, media_info: dict[s
     # Long edits make very long commands (Windows limit ~32k chars): use a file.
     args += filter_file_option(exe) + [str(script)]
     args += ["-map", f"[{layer}]", "-map", f"[{audio_out}]",
-             "-c:v", "libx264", "-preset", "veryfast", "-crf", "21", "-r", f"{fps}",
-             "-c:a", "aac", "-b:a", "160k", "-movflags", "+faststart",
+             "-c:v", "libx264", *_quality_args(quality), "-r", f"{fps}",
+             "-c:a", "aac", "-b:a", "320k" if quality == "master" else "160k",
+             "-ar", "48000", "-movflags", "+faststart",
              "-t", f"{timeline.duration:.3f}", str(output)]
     return args
 
@@ -331,7 +339,7 @@ def render_mp4(timeline: Timeline, output: Path, *, media_info: dict[str, dict],
                work_dir: Path, burn_subtitles: bool = True, platform: str | None = None,
                music_path: str | None = None, music_volume: float = 0.25,
                grade: dict | None = None, lut_path: str | None = None,
-               timeout: int = 4 * 3600) -> Path:
+               quality: str = "standard", timeout: int = 4 * 3600) -> Path:
     work_dir.mkdir(parents=True, exist_ok=True)
     output.parent.mkdir(parents=True, exist_ok=True)
     corrections = None
@@ -353,7 +361,7 @@ def render_mp4(timeline: Timeline, output: Path, *, media_info: dict[str, dict],
                                burn_subtitles=burn_subtitles, platform=platform,
                                music_path=music_path, music_volume=music_volume,
                                grade=grade, lut_path=lut_path, skip_main_grade=main_done,
-                               corrections=corrections)
+                               corrections=corrections, quality=quality)
     log.info("render start", extra={"action": "render", "status": "start",
                                     "timeline_id": timeline.id, "path": str(output)})
     proc = subprocess.run(cmd, capture_output=True, text=True, timeout=timeout)

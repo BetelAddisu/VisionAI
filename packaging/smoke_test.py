@@ -173,6 +173,15 @@ def main() -> int:
         names = [f["name"] for f in files]
         assert any(n.endswith("_tiktok.mp4") for n in names), names
         assert any(n.startswith("01_") for n in names), names
+        step("posting: status, and a post to a not-connected account fails politely")
+        st = call("GET", "/publish/status")
+        assert set(st["platforms"]) == {"youtube", "meta", "tiktok"}, st
+        mp4 = [f for f in files if f["name"].endswith("_tiktok.mp4")][0]
+        call("POST", f"/projects/{pid}/publish", {"destination": "youtube_shorts",
+                                                  "export_path": mp4["path"], "title": "Smoke"})
+        wait_jobs(pid, 5)
+        hist = call("GET", f"/projects/{pid}/publish/history")
+        assert hist and hist[0]["status"] == "failed" and "not connected" in hist[0]["message"], hist
         th = multipart(f"/projects/{pid}/thumbnails", {"title": "Smoke test 3 colours",
                                                        "platform": "youtube", "count": "2"})
         assert th["thumbnails"], th
