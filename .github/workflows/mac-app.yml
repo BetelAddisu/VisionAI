@@ -1,0 +1,66 @@
+# Builds an unsigned Mac test app (Apple silicon), tests it end to end on
+# macOS, and uploads a zip. ffmpeg is not bundled: users run
+# `brew install ffmpeg` once (see packaging/START_HERE_MAC.txt).
+# Download it from the run's "Artifacts" section (VisionAI-mac).
+name: Mac app
+
+on:
+  push:
+    branches: [main, "claude/**"]
+    tags: ["v*"]
+  workflow_dispatch:
+
+permissions:
+  contents: write
+
+jobs:
+  build:
+    runs-on: macos-14
+    timeout-minutes: 60
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+          cache: pip
+
+      - name: Install ffmpeg (for tests and the smoke test only)
+        run: brew install ffmpeg
+
+      - name: Install
+        run: |
+          python -m pip install --upgrade pip
+          pip install ".[dev]" pyinstaller
+
+      - name: Unit + integration tests (macOS)
+        run: python -m pytest tests/ -q -p no:cacheprovider
+
+      - name: Build VisionAI
+        run: pyinstaller packaging/visionai.spec --noconfirm
+
+      - name: Add start-here note
+        run: |
+          cp packaging/START_HERE_MAC.txt dist/VisionAI/START_HERE.txt
+          cp README.md dist/VisionAI/README.md
+
+      - name: Self-check
+        run: dist/VisionAI/VisionAI --self-check
+
+      - name: End-to-end smoke test of the built app
+        run: python packaging/smoke_test.py dist/VisionAI/VisionAI
+
+      - name: Zip (keeps permissions)
+        run: ditto -c -k --keepParent dist/VisionAI VisionAI-mac.zip
+
+      - uses: actions/upload-artifact@v4
+        with:
+          name: VisionAI-mac
+          path: VisionAI-mac.zip
+          retention-days: 30
+
+      - name: Attach to release (tags only)
+        if: startsWith(github.ref, 'refs/tags/v')
+        uses: softprops/action-gh-release@v2
+        with:
+          files: VisionAI-mac.zip

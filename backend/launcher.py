@@ -30,6 +30,14 @@ def _setup_ffmpeg() -> None:
         if (candidate / ("ffmpeg.exe" if os.name == "nt" else "ffmpeg")).exists():
             os.environ["PATH"] = str(candidate) + os.pathsep + os.environ.get("PATH", "")
             return
+    if sys.platform == "darwin":
+        # Apps started from Finder get a minimal PATH without Homebrew, where
+        # `brew install ffmpeg` puts ffmpeg (Apple silicon / Intel).
+        path = os.environ.get("PATH", "").split(os.pathsep)
+        extra = [d for d in ("/opt/homebrew/bin", "/usr/local/bin")
+                 if d not in path and Path(d, "ffmpeg").exists()]
+        if extra:
+            os.environ["PATH"] = os.pathsep.join(extra + path)
 
 
 def _free_port(preferred: int = 12000) -> int:

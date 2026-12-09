@@ -1,0 +1,17 @@
+VisionAI for Mac (test build)
+=============================
+
+1. Install ffmpeg once (free). Open Terminal and run:
+     brew install ffmpeg
+   (No Homebrew yet? Get it free from https://brew.sh first.)
+2. Unzip VisionAI-mac.zip. In the VisionAI folder, right-click "VisionAI" ->
+   Open -> Open. (The app is not signed, so the first time macOS asks.
+   If it still refuses: System Settings -> Privacy & Security -> "Open Anyway".)
+3. A Terminal window opens and your browser opens VisionAI
+   (http://127.0.0.1:12000). Keep that window open while you work.
+4. Projects -> New project -> paste the path of a folder with your videos
+   (in Finder: right-click the folder while holding Option -> "Copy as Pathname").
+5. First analysis downloads free offline AI models once (~700 MB).
+
+Your projects, exports and models are saved in:
+   ~/Library/Application Support/VisionAI
