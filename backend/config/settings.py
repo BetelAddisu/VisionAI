@@ -102,6 +102,8 @@ class ModelCfg(BaseModel):
     # Optional fields for OpenAI-compatible local LLM servers.
     base_url: str = ""
     api_key: str = ""
+    # Speech only: ask Whisper to keep "um"/"uh" so the clean-up can find them.
+    keep_fillers: bool = True
 
 
 class ModelsCfg(BaseModel):

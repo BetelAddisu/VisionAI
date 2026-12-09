@@ -12,7 +12,6 @@ from backend.core import ProjectContext
 from backend.logging import get_logger
 from backend.planner.types import EditPlan
 from backend.timeline.models import Timeline, TimelineClip
-from backend.timeline.subtitles import build_subtitles
 from backend.timeline.validator import validate_timeline
 
 log = get_logger("timeline_builder")
@@ -84,43 +83,9 @@ class TimelineBuilder:
                         timeline.clips.append(self._clip(clip, video, "V2", src_start,
                                                          duration, start, section.type))
 
-        # Build subtitles from the selected clips' transcripts.
-        segs: list[dict] = []
-        # A sentence that spans a removed pause belongs to the piece holding most of it
-        # (otherwise it would be shown once per piece).
-        owner: dict[tuple, tuple[str, float]] = {}
-        for clip in timeline.clips_on("V1"):
-            for r in self.ctx.repo.query_all(
-                    """SELECT start_time, end_time FROM transcript_segments
-                       WHERE video_id = ? AND start_time < ? AND end_time > ?;""",
-                    (clip.video_id, clip.source_end, clip.source_start)):
-                key = (clip.video_id, r["start_time"])
-                overlap = min(r["end_time"], clip.source_end) - max(r["start_time"], clip.source_start)
-                if key not in owner or overlap > owner[key][1]:
-                    owner[key] = (clip.id, overlap)
-        for clip in timeline.clips:
-            if clip.track != "V1":
-                continue  # B-roll audio is not used, so no subtitles from it
-            rows = self.ctx.repo.query_all(
-                """SELECT start_time, end_time, text FROM transcript_segments
-                   WHERE video_id = ? AND start_time < ? AND end_time > ?
-                   ORDER BY start_time;""",
-                (clip.video_id, clip.source_end, clip.source_start))
-            # Offset transcript times to timeline position (clamped to the clip).
-            offset = clip.timeline_start - clip.source_start
-            for r in rows:
-                if owner.get((clip.video_id, r["start_time"]), (clip.id,))[0] != clip.id:
-                    continue
-                s_start = max(r["start_time"], clip.source_start)
-                s_end = min(r["end_time"], clip.source_end)
-                if s_end - s_start < 0.3:
-                    continue
-                segs.append({
-                    "start_time": s_start + offset,
-                    "end_time": s_end + offset,
-                    "text": r["text"],
-                })
-        timeline.subtitles = build_subtitles(segs, style="clean")
+        # Subtitles from the selected clips' transcripts (with word timings).
+        from backend.timeline.editing import rebuild_subtitles
+        timeline.subtitles = rebuild_subtitles(self.ctx, timeline)
 
         errors = validate_timeline(self.ctx, timeline)
         if errors:

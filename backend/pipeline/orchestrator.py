@@ -178,7 +178,7 @@ class AnalysisPipeline:
             self.ctx.repo.add_transcript_segment(
                 video_id=video["id"], start_time=seg.start, end_time=seg.end,
                 text=seg.text, confidence=seg.confidence, speaker=seg.speaker,
-                language=seg.language)
+                language=seg.language, words=getattr(seg, "words", None))
         # Unload the speech model to free RAM before the next heavy stage.
         if hasattr(self.speech, "unload"):
             self.speech.unload()

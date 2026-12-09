@@ -201,12 +201,14 @@ class Repository:
     # ---- Transcript segments -------------------------------------------
     def add_transcript_segment(self, *, video_id: str, start_time: float,
                                end_time: float, text: str, confidence: float = 0,
-                               speaker: str = "", language: str = "") -> str:
+                               speaker: str = "", language: str = "",
+                               words: list | None = None) -> str:
         sid = _uuid()
         self.db.execute(
             """INSERT INTO transcript_segments (id, video_id, start_time, end_time,
-               speaker, confidence, text, language) VALUES (?,?,?,?,?,?,?,?);""",
-            (sid, video_id, start_time, end_time, speaker, confidence, text, language),
+               speaker, confidence, text, language, words) VALUES (?,?,?,?,?,?,?,?,?);""",
+            (sid, video_id, start_time, end_time, speaker, confidence, text, language,
+             json.dumps(words) if words else ""),
         )
         # Keep FTS in sync.
         self.db.execute(
@@ -577,6 +579,33 @@ class Repository:
             conn.execute("UPDATE timelines SET timeline_json = ? WHERE id = ?;",
                          (json.dumps(data), timeline_id))
         return data
+
+    def replace_timeline(self, timeline_id: str, data: dict) -> None:
+        """Store an edited timeline (JSON + clip rows). The stored hints (e.g. a colour
+        grade saved meanwhile) are kept: only update_timeline_hints changes them."""
+        with _HINTS_LOCK, self.db.transaction(immediate=True) as conn:
+            row = conn.execute("SELECT timeline_json FROM timelines WHERE id = ?;",
+                               (timeline_id,)).fetchone()
+            if not row:
+                return
+            current = json.loads(row["timeline_json"]) if row["timeline_json"] else {}
+            data = dict(data)
+            data["hints"] = {**(data.get("hints") or {}), **(current.get("hints") or {})}
+            clips = data.get("clips") or []
+            duration = max((c["timeline_end"] for c in clips), default=0.0)
+            data["duration"] = duration
+            conn.execute("UPDATE timelines SET timeline_json = ?, duration = ? WHERE id = ?;",
+                         (json.dumps(data), duration, timeline_id))
+            conn.execute("DELETE FROM timeline_clips WHERE timeline_id = ?;", (timeline_id,))
+            for i, c in enumerate(clips):
+                conn.execute(
+                    """INSERT INTO timeline_clips (id, timeline_id, video_id, track, source_start,
+                       source_end, timeline_start, timeline_end, order_index, clip_type,
+                       transition, label) VALUES (?,?,?,?,?,?,?,?,?,?,?,?);""",
+                    (_uuid(), timeline_id, c["video_id"], c["track"], c["source_start"],
+                     c["source_end"], c["timeline_start"], c["timeline_end"], i,
+                     c.get("clip_type", "video"), c.get("transition", "hard_cut"),
+                     c.get("label", "")))
 
     def get_timeline(self, timeline_id: str) -> dict[str, Any] | None:
         row = self.db.query_one("SELECT * FROM timelines WHERE id = ?;", (timeline_id,))

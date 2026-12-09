@@ -16,6 +16,7 @@ import subprocess
 import textwrap
 from pathlib import Path
 
+from backend.export import captions
 from backend.export.fonts import load_font
 from backend.logging import get_logger
 from backend.planner.platform_rules import profile_for
@@ -135,7 +136,10 @@ def subtitle_image(text: str, path: Path, width: int, vertical: bool,
 
 
 def _quality_args(quality: str) -> list[str]:
-    """'master' = best file to upload to a platform (they re-compress anyway)."""
+    """'master' = best file to upload to a platform (they re-compress anyway);
+    'preview' = small and fast, to check the edit."""
+    if quality == "preview":
+        return ["-preset", "ultrafast", "-crf", "30"]
     if quality == "master":
         return ["-preset", "medium", "-crf", "17", "-profile:v", "high", "-pix_fmt", "yuv420p"]
     return ["-preset", "veryfast", "-crf", "21"]
@@ -175,9 +179,12 @@ def build_render_command(timeline: Timeline, output: Path, *, media_info: dict[s
                          platform: str | None = None, music_path: str | None = None,
                          music_volume: float = 0.25, grade: dict | None = None,
                          lut_path: str | None = None, skip_main_grade: bool = False,
-                         corrections: dict | None = None, quality: str = "standard") -> list[str]:
+                         corrections: dict | None = None, quality: str = "standard",
+                         caption_style: str | None = None) -> list[str]:
     profile = profile_for(platform or timeline.platform)
     w, h = profile["width"], profile["height"]
+    if quality == "preview":          # half size: quick to make, enough to judge the edit
+        w, h = (w // 4) * 2, (h // 4) * 2
     vertical = h > w
     fps = timeline.fps or 30.0
     exe = ffmpeg_bin()
@@ -222,24 +229,26 @@ def build_render_command(timeline: Timeline, output: Path, *, media_info: dict[s
         idx += 1
         n += 1
 
-    subs = sorted(timeline.subtitles if burn_subtitles else [], key=lambda x: float(x["start"]))
-    if subs:
-        # All subtitles become ONE transparent image track (ffmpeg concat list),
-        # so any number of cues works and the command stays small.
+    subs = timeline.subtitles if burn_subtitles else []
+    style = caption_style or timeline.hints.get("caption_style") or "classic"
+    evs = captions.events(subs, style, vertical) if subs else []
+    if evs:
+        # All captions become ONE transparent image track (ffmpeg concat list),
+        # so any number of cues/words works and the command stays small.
         from PIL import Image
-        band_h = int(h * (0.22 if vertical else 0.2))
+        band_h, y = captions.band(style, w, h)
         blank = work_dir / "sub_blank.png"
         Image.new("RGBA", (w, band_h), (0, 0, 0, 0)).save(blank)
         lines = ["ffconcat version 1.0"]
         t = 0.0
-        for i, sub in enumerate(subs):
-            start = max(float(sub["start"]), t)
-            end = min(float(sub["end"]), timeline.duration)
-            if end - start < 0.05:
+        for i, ev in enumerate(evs):
+            start = max(ev["start"], t)
+            end = min(ev["end"], timeline.duration)
+            if end - start < 0.02:
                 continue
-            if start - t > 0.01:
+            if start - t > 0.005:
                 lines += ["file 'sub_blank.png'", f"duration {start - t:.3f}"]
-            png = subtitle_image(sub["text"], work_dir / f"sub_{i:04d}.png", w, vertical, band_h)
+            png = captions.draw(ev, work_dir / f"sub_{i:05d}.png", w, band_h, vertical)
             lines += [f"file '{png.name}'", f"duration {end - start:.3f}"]
             t = end
         tail = max(0.1, timeline.duration - t)
@@ -248,7 +257,6 @@ def build_render_command(timeline: Timeline, output: Path, *, media_info: dict[s
         concat = work_dir / "subtitles.ffconcat"
         concat.write_text("\n".join(lines) + "\n", encoding="utf-8")
         args += ["-f", "concat", "-safe", "0", "-i", str(concat)]
-        y = int(h * (0.62 if vertical else 0.78))
         filters.append(f"[{idx}:v]format=rgba,fps={fps}[subs]")
         filters.append(f"[{layer}][subs]overlay=0:{y}:eof_action=pass[subbed]")
         layer = "subbed"
@@ -273,7 +281,7 @@ def build_render_command(timeline: Timeline, output: Path, *, media_info: dict[s
     args += filter_file_option(exe) + [str(script)]
     args += ["-map", f"[{layer}]", "-map", f"[{audio_out}]",
              "-c:v", "libx264", *_quality_args(quality), "-r", f"{fps}",
-             "-c:a", "aac", "-b:a", "320k" if quality == "master" else "160k",
+             "-c:a", "aac", "-b:a", {"master": "320k", "preview": "96k"}.get(quality, "160k"),
              "-ar", "48000", "-movflags", "+faststart",
              "-t", f"{timeline.duration:.3f}", str(output)]
     return args
@@ -285,7 +293,8 @@ TWO_PASS_CLIPS = 40
 def _main_track_two_pass(timeline: Timeline, *, media_info: dict[str, dict], work_dir: Path,
                          platform: str | None, timeout: int, grade: dict | None = None,
                          lut_path: str | None = None,
-                         corrections: dict | None = None) -> tuple[Timeline, dict[str, dict]]:
+                         corrections: dict | None = None,
+                         quality: str = "standard") -> tuple[Timeline, dict[str, dict]]:
     """Long edits: cut every main clip to its own small file (one ffmpeg run each),
     join them, and return a timeline whose main track is that single file. Keeps
     the final command short (Windows limit) and never opens hundreds of inputs."""
@@ -293,6 +302,8 @@ def _main_track_two_pass(timeline: Timeline, *, media_info: dict[str, dict], wor
     exe = ffmpeg_bin()
     profile = profile_for(platform or timeline.platform)
     w, h = profile["width"], profile["height"]
+    if quality == "preview":
+        w, h = (w // 4) * 2, (h // 4) * 2
     fps = timeline.fps or 30.0
     vertical = h > w
     color = _grade_for_clips(timeline, grade, lut_path, corrections)
@@ -309,7 +320,9 @@ def _main_track_two_pass(timeline: Timeline, *, media_info: dict[str, dict], wor
             cmd += ["-f", "lavfi", "-t", f"{dur:.3f}", "-i", "anullsrc=r=48000:cl=stereo"]
         cmd += ["-vf", f"{_fit(w, h, _focus_for(clip, media_info, vertical))}{color(clip)},fps={fps}",
                 "-map", "0:v:0", "-map", "0:a:0" if has_audio else "1:a:0",
-                "-t", f"{dur:.3f}", "-c:v", "libx264", "-preset", "veryfast", "-crf", "18",
+                "-t", f"{dur:.3f}", "-c:v", "libx264",
+                *(["-preset", "ultrafast", "-crf", "26"] if quality == "preview"
+                  else ["-preset", "veryfast", "-crf", "18"]),
                 "-c:a", "aac", "-ar", "48000", "-ac", "2", "-b:a", "192k", str(out)]
         proc = subprocess.run(cmd, capture_output=True, text=True, timeout=timeout)
         if proc.returncode != 0:
@@ -339,7 +352,8 @@ def render_mp4(timeline: Timeline, output: Path, *, media_info: dict[str, dict],
                work_dir: Path, burn_subtitles: bool = True, platform: str | None = None,
                music_path: str | None = None, music_volume: float = 0.25,
                grade: dict | None = None, lut_path: str | None = None,
-               quality: str = "standard", timeout: int = 4 * 3600) -> Path:
+               quality: str = "standard", timeout: int = 4 * 3600,
+               caption_style: str | None = None) -> Path:
     work_dir.mkdir(parents=True, exist_ok=True)
     output.parent.mkdir(parents=True, exist_ok=True)
     corrections = None
@@ -352,7 +366,8 @@ def render_mp4(timeline: Timeline, output: Path, *, media_info: dict[str, dict],
         timeline, media_info = _main_track_two_pass(timeline, media_info=media_info,
                                                     work_dir=work_dir, platform=platform,
                                                     timeout=timeout, grade=grade,
-                                                    lut_path=lut_path, corrections=corrections)
+                                                    lut_path=lut_path, corrections=corrections,
+                                                    quality=quality)
         # The main track is graded already; B-roll overlays still get the grade.
         main_done = True
     else:
@@ -361,7 +376,8 @@ def render_mp4(timeline: Timeline, output: Path, *, media_info: dict[str, dict],
                                burn_subtitles=burn_subtitles, platform=platform,
                                music_path=music_path, music_volume=music_volume,
                                grade=grade, lut_path=lut_path, skip_main_grade=main_done,
-                               corrections=corrections, quality=quality)
+                               corrections=corrections, quality=quality,
+                               caption_style=caption_style)
     log.info("render start", extra={"action": "render", "status": "start",
                                     "timeline_id": timeline.id, "path": str(output)})
     proc = subprocess.run(cmd, capture_output=True, text=True, timeout=timeout)

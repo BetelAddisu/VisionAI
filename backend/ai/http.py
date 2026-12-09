@@ -63,15 +63,17 @@ def post_json(url: str, payload: dict, headers: dict[str, str] | None = None,
     return json.loads(_request(req, timeout, retries).decode("utf-8"))
 
 
-def post_multipart(url: str, fields: dict[str, str], file_field: str, filename: str,
+def post_multipart(url: str, fields: dict, file_field: str, filename: str,
                    file_bytes: bytes, content_type: str,
                    headers: dict[str, str] | None = None,
                    *, timeout: float = 300.0, retries: int = 4) -> dict:
     boundary = uuid.uuid4().hex
     parts: list[bytes] = []
     for name, value in fields.items():
-        parts.append(f'--{boundary}\r\nContent-Disposition: form-data; name="{name}"\r\n\r\n'
-                     f"{value}\r\n".encode())
+        # A list value repeats the field (e.g. "timestamp_granularities[]").
+        for v in (value if isinstance(value, (list, tuple)) else [value]):
+            parts.append(f'--{boundary}\r\nContent-Disposition: form-data; name="{name}"\r\n\r\n'
+                         f"{v}\r\n".encode())
     parts.append(f'--{boundary}\r\nContent-Disposition: form-data; name="{file_field}"; '
                  f'filename="{filename}"\r\nContent-Type: {content_type}\r\n\r\n'.encode())
     parts.append(file_bytes)

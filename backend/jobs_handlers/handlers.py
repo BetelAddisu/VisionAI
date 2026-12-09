@@ -25,7 +25,7 @@ def handle_analyze_video(job: dict, ctx) -> None:
     if not video_id:
         raise RuntimeError("analyze_video job missing video_id")
     pipeline = AnalysisPipeline(ctx)
-    pipeline.analyze(video_id)
+    pipeline.analyze(video_id, force=bool((job.get("payload") or {}).get("force")))
 
 
 def handle_plan(job: dict, ctx) -> None:
@@ -83,13 +83,19 @@ def handle_render(job: dict, ctx) -> None:
     payload = job.get("payload") or {}
     timeline = _load_timeline(ctx, payload["timeline_id"])
     platform = normalize_platform(payload.get("platform") or timeline.platform)
-    out_dir = Path(ctx.exports_path) / "video"
-    base = f"{safe_name(timeline.name)}_{platform}"
-    out = out_dir / f"{base}.mp4"
-    n = 2
-    while out.exists():
-        out = out_dir / f"{base}_{n}.mp4"
-        n += 1
+    preview = bool(payload.get("preview"))
+    if preview:
+        # A quick low-resolution check of the edit; replaced each time, not in "Your files".
+        out = Path(ctx.cache_path) / "previews" / f"{timeline.id}.mp4"
+        out.unlink(missing_ok=True)
+    else:
+        out_dir = Path(ctx.exports_path) / "video"
+        base = f"{safe_name(timeline.name)}_{platform}"
+        out = out_dir / f"{base}.mp4"
+        n = 2
+        while out.exists():
+            out = out_dir / f"{base}_{n}.mp4"
+            n += 1
     # The grade chosen when the render was queued (later edits don't change it).
     grade = payload.get("grade") if payload.get("grade") is not None else timeline.hints.get("grade")
     lut = _lut_for(ctx, grade)
@@ -105,9 +111,20 @@ def handle_render(job: dict, ctx) -> None:
                work_dir=Path(ctx.cache_path) / "render_work" / job["id"],
                burn_subtitles=bool(payload.get("burn_subtitles", True)), platform=platform,
                music_path=music_path, grade=grade, lut_path=lut,
-               quality=payload.get("quality") or "standard",
+               quality="preview" if preview else (payload.get("quality") or "standard"),
+               caption_style=payload.get("caption_style"),
                music_volume=max(0.0, min(1.0, float(0.25 if payload.get("music_volume") is None
                                                     else payload["music_volume"]))))
+    if not preview:
+        # Remember which edit this file is, so posted-video results can be matched to it.
+        import json
+        import uuid
+        from datetime import datetime, timezone
+        ctx.repo.execute(
+            "INSERT INTO renders (id, path, timeline_id, platform, timeline_json, created_at) "
+            "VALUES (?,?,?,?,?,?);",
+            (uuid.uuid4().hex, out.relative_to(Path(ctx.exports_path)).as_posix(), timeline.id,
+             platform, json.dumps(timeline.to_dict()), datetime.now(timezone.utc).isoformat()))
     log.info("render job done", extra={"job_id": job["id"], "path": str(out)})
 
 

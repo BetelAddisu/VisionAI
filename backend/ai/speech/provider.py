@@ -15,13 +15,29 @@ from backend.logging import get_logger
 
 log = get_logger("speech")
 
+# Whisper copies the style of its prompt; a disfluent prompt makes it keep "um"/"uh"
+# (it usually cleans them away), which the clean-up feature needs.
+FILLER_PROMPT = "Umm, so, uh, let me think... Hmm, okay, I mean, uh, here's the thing."
+
+
+def words_in(segment_start: float, segment_end: float, words: list[dict]) -> list[dict]:
+    """The words (from a flat list of {"w","s","e"}) that belong to a segment."""
+    out = []
+    for w in words:
+        mid = (w["s"] + w["e"]) / 2
+        if segment_start - 0.05 <= mid <= segment_end + 0.05:
+            out.append(w)
+    return out
+
 
 class LocalWhisperProvider(SpeechProvider):
     """Wraps faster-whisper. Models download on first use (HuggingFace cache)."""
 
     def __init__(self, model: str = "small", device: str = "cpu",
-                 compute_type: str = "int8", download_root: str | None = None) -> None:
+                 compute_type: str = "int8", download_root: str | None = None,
+                 keep_fillers: bool = True) -> None:
         self._download_root = download_root
+        self._keep_fillers = keep_fillers
         self._model_name = model
         self._device = device
         self._compute_type = compute_type
@@ -74,16 +90,21 @@ class LocalWhisperProvider(SpeechProvider):
             if chunks is None:
                 chunks = [(0.0, audio_path)]
             for offset, audio in chunks:
-                segments_iter, info = model.transcribe(audio, beam_size=5, vad_filter=True)
+                segments_iter, info = model.transcribe(
+                    audio, beam_size=5, vad_filter=True, word_timestamps=True,
+                    initial_prompt=FILLER_PROMPT if self._keep_fillers else None)
                 language = info.language if hasattr(info, "language") else ""
                 for seg in segments_iter:
                     text = (seg.text or "").strip()
                     if not text:
                         continue
+                    words = [{"w": (w.word or "").strip(), "s": round(float(w.start) + offset, 3),
+                              "e": round(float(w.end) + offset, 3)}
+                             for w in (getattr(seg, "words", None) or []) if (w.word or "").strip()]
                     segments.append(TranscriptSegment(
                         start=float(seg.start) + offset, end=float(seg.end) + offset,
                         text=text, confidence=float(getattr(seg, "avg_logprob", 0)),
-                        language=language,
+                        language=language, words=words,
                     ))
             return segments
         except Exception as exc:  # noqa: BLE001
@@ -162,8 +183,9 @@ class GroqSpeechProvider(SpeechProvider):
     CHUNK_SECONDS = 600
 
     def __init__(self, api_key: str, model: str = "whisper-large-v3",
-                 fallback: SpeechProvider | None = None) -> None:
+                 fallback: SpeechProvider | None = None, keep_fillers: bool = True) -> None:
         self.api_key = api_key
+        self.keep_fillers = keep_fillers
         self.model = model or "whisper-large-v3"
         self.fallback = fallback
 
@@ -213,20 +235,29 @@ class GroqSpeechProvider(SpeechProvider):
         from backend.ai.http import post_multipart
         segments: list[TranscriptSegment] = []
         for start_offset, wav_bytes in self._chunks(audio_path):
+            fields = {"model": self.model, "response_format": "verbose_json",
+                      "temperature": "0", "timestamp_granularities[]": ["segment", "word"]}
+            if self.keep_fillers:
+                fields["prompt"] = FILLER_PROMPT
             data = post_multipart(
-                self.URL, {"model": self.model, "response_format": "verbose_json",
-                           "temperature": "0"},
+                self.URL, fields,
                 "file", "audio.wav", wav_bytes, "audio/wav",
                 {"Authorization": f"Bearer {self.api_key}"})
             language = data.get("language", "")
+            all_words = [{"w": (w.get("word") or "").strip(),
+                          "s": round(float(w.get("start", 0)) + start_offset, 3),
+                          "e": round(float(w.get("end", 0)) + start_offset, 3)}
+                         for w in data.get("words") or [] if (w.get("word") or "").strip()]
             for seg in data.get("segments") or []:
                 text = (seg.get("text") or "").strip()
                 if not text:
                     continue
+                s_start = float(seg.get("start", 0)) + start_offset
+                s_end = float(seg.get("end", 0)) + start_offset
                 segments.append(TranscriptSegment(
-                    start=float(seg.get("start", 0)) + start_offset,
-                    end=float(seg.get("end", 0)) + start_offset, text=text,
-                    confidence=float(seg.get("avg_logprob", 0) or 0), language=language))
+                    start=s_start, end=s_end, text=text,
+                    confidence=float(seg.get("avg_logprob", 0) or 0), language=language,
+                    words=words_in(s_start, s_end, all_words)))
         return segments
 
 
@@ -239,13 +270,14 @@ def get_speech_provider(settings: Settings | None = None) -> SpeechProvider:
         local = LocalWhisperProvider(
             model=cfg.model if cfg.model and not cfg.model.startswith("whisper-large") else "small",
             device=cfg.device, compute_type=cfg.compute_type,
-            download_root=str(Path(settings.models_path) / "whisper"))
+            download_root=str(Path(settings.models_path) / "whisper"),
+            keep_fillers=cfg.keep_fillers)
     if provider in ("auto", "groq"):
         from backend.config.secrets import get_secret
         key = get_secret("groq", settings)
         if key:
             model = cfg.model if cfg.model.startswith("whisper-large") else "whisper-large-v3"
-            return GroqSpeechProvider(key, model, fallback=local)
+            return GroqSpeechProvider(key, model, fallback=local, keep_fillers=cfg.keep_fillers)
         if provider == "groq":
             return NoneSpeechProvider()
     if local is not None:

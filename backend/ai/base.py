@@ -8,7 +8,7 @@ backing model is not configured/installed.
 from __future__ import annotations
 
 from abc import ABC, abstractmethod
-from dataclasses import dataclass
+from dataclasses import dataclass, field
 
 
 class ProviderUnavailable(RuntimeError):
@@ -28,6 +28,8 @@ class TranscriptSegment:
     confidence: float = 0.0
     language: str = ""
     speaker: str = ""
+    # Word timings: [{"w": "hello", "s": 1.2, "e": 1.5}, ...] (empty if unknown).
+    words: list = field(default_factory=list)
 
 
 @dataclass
