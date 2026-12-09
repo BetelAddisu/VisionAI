@@ -56,10 +56,15 @@ def cue_words(cue: dict) -> list[dict]:
 
 
 def _chunks(words: list[dict], size: int) -> list[list[dict]]:
+    """Groups of up to ``size`` words, ending at punctuation; one extra word is allowed
+    so a phrase doesn't leave a single word behind ("so the plan | is,")."""
+    punct = re.compile(r"[.!?,;:]$")
     out, cur = [], []
-    for w in words:
+    for k, w in enumerate(words):
         cur.append(w)
-        if len(cur) >= size or re.search(r"[.!?,;:]$", w["w"]):
+        nxt = words[k + 1]["w"] if k + 1 < len(words) else ""
+        if punct.search(w["w"]) or len(cur) >= size + 1 or \
+                (len(cur) >= size and not punct.search(nxt)):
             out.append(cur)
             cur = []
     if cur:
@@ -75,10 +80,20 @@ def events(subs: list[dict], style: str, vertical: bool) -> list[dict]:
         start, end = float(cue["start"]), float(cue["end"])
         if end - start < 0.05:
             continue
-        if style in ("classic", "minimal"):
-            out.append({"start": start, "end": end, "kind": style, "text": cue["text"]})
-            continue
         words = cue_words(cue)
+        if style in ("classic", "minimal"):
+            limit = 7 if vertical else 12
+            if len(words) <= limit or not cue.get("words"):
+                out.append({"start": start, "end": end, "kind": style, "text": cue["text"]})
+            else:
+                # Long sentences (Whisper often gives 10+ s) are shown a phrase at a time.
+                groups = _chunks(words, limit)
+                for g, group in enumerate(groups):
+                    s = start if g == 0 else group[0]["s"]
+                    e = groups[g + 1][0]["s"] if g + 1 < len(groups) else end
+                    out.append({"start": s, "end": e, "kind": style,
+                                "text": " ".join(w["w"] for w in group)})
+            continue
         if not words:
             out.append({"start": start, "end": end, "kind": "classic", "text": cue["text"]})
             continue

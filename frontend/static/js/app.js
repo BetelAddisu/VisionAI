@@ -196,9 +196,15 @@
     h("div", { class: "list-row" },
       h("div", {},
         h("div", { class: "primary" }, j.job_type.replace(/_/g, " ")),
-        h("div", { class: "secondary" }, j.video_id ? `video ${j.video_id.slice(0, 8)}…` : "project-wide"),
+        h("div", { class: "secondary" }, (j.video_id ? `video ${j.video_id.slice(0, 8)}…` : "project-wide") +
+          (j.status === "failed" && j.error ? ` — ${j.error.slice(0, 160)}` : "")),
       ),
       h("div", { class: "flex items-center gap-12" },
+        j.status === "failed" && j.job_type === "analyze_video" && j.video_id && state.project
+          ? h("button", { class: "btn btn-sm btn-secondary", onclick: async () => {
+              try { await API.retryVideo(state.project.id, j.video_id, false); toast("Retrying in the background", "success");
+                if (state.view === "media") renderMedia(); } catch (e) { toast(e.message, "error"); }
+            } }, "Retry") : null,
         stageBadge(j.status),
         j.progress ? h("div", { class: "progress", style: "width:80px" },
           h("div", { class: "progress-fill", style: `width:${Math.round(j.progress * 100)}%` })) : null,
@@ -378,11 +384,17 @@
     view.append(
       h("div", { class: "btn-row mb-16" },
         h("button", { class: "btn btn-sm btn-ghost", onclick: () => renderMedia() }, "← Back to media"),
-        h("button", { class: "btn btn-sm btn-secondary", onclick: async () => {
-          try { toast("Analyzing…", ""); await API.analyzeVideo(pid, v.id);
-            toast("Analysis complete", "success"); showVideoDetail(pid, v);
+        h("button", { class: "btn btn-sm btn-secondary", title: "Finishes or retries the analysis in the background", onclick: async () => {
+          try { await API.retryVideo(pid, v.id, false);
+            toast("Analysis queued — it runs in the background (see Media)", "success");
           } catch (e) { toast(e.message, "error"); }
-        } }, "Analyze now"),
+        } }, "Analyze / retry"),
+        h("button", { class: "btn btn-sm btn-ghost", title: "Redo every step, e.g. to get word timings for clean-up and animated captions", onclick: async () => {
+          if (!confirm("Analyse this video again from scratch? It can take a while.")) return;
+          try { await API.retryVideo(pid, v.id, true);
+            toast("Full re-analysis queued — it runs in the background", "success");
+          } catch (e) { toast(e.message, "error"); }
+        } }, "Analyze again from scratch"),
       ),
       h("div", { class: "card" },
         h("div", { class: "card-title" }, v.filename),
@@ -789,46 +801,29 @@
       h("div", { class: "card" },
         h("div", { class: "flex justify-between items-center" },
           h("div", { class: "card-title", style: "margin:0" }, tl.name),
-          badge(`${clips.length} clips`, "blue"),
+          h("span", { id: "tl-clip-count" }, badge(`${clips.length} clips`, "blue")),
         ),
-        h("div", { class: "muted mt-8" },
+        h("div", { class: "muted mt-8", id: "tl-summary" },
           `Duration: ${fmtDur(duration)} · ${tl.fps || 30} fps · ${platformLabel(tlJson.platform)}`),
       ),
     );
 
-    if (clips.length) {
-      const tracksCard = h("div", { class: "card" }, h("div", { class: "card-title" }, "Track layout"));
-      const tracksEl = h("div", { class: "timeline-tracks" });
-      const tracks = [...new Set(clips.map(c => c.track))].sort();
-      for (const track of tracks) {
-        const trackClips = h("div", { class: "track-clips" });
-        for (const c of clips.filter(c => c.track === track)) {
-          const left = duration ? (c.timeline_start / duration) * 100 : 0;
-          const width = duration ? ((c.timeline_end - c.timeline_start) / duration) * 100 : 10;
-          trackClips.append(h("div", { class: "clip-block",
-            style: `left:${left}%;width:${Math.max(width, 3)}%`,
-            title: `${c.filename || ""} ${fmtTime(c.source_start)}→${fmtTime(c.source_end)}` },
-            c.label || c.filename || "clip"));
-        }
-        tracksEl.append(h("div", { class: "track" },
-          h("div", { class: "track-label" }, track), trackClips));
-      }
-      tracksCard.append(tracksEl);
-      view.append(tracksCard);
-
-      // Clip list.
-      view.append(h("div", { class: "card" },
-        h("div", { class: "card-title" }, "Clips"),
-        h("div", { class: "list" }, ...clips.map((c, i) =>
-          h("div", { class: "list-row" },
-            h("div", {},
-              h("div", { class: "primary" }, `${i + 1}. ${c.filename || c.video_id.slice(0, 8)}`),
-              h("div", { class: "secondary" },
-                `${c.track} · source ${fmtTime(c.source_start)}→${fmtTime(c.source_end)} → timeline ${fmtTime(c.timeline_start)}`),
-            ),
-            badge(c.clip_type || "video", "gray"),
-          ))),
-      ));
+    // Player + editor (editor.js). Needs the full record (with timeline JSON).
+    const editorRoot = h("div", {});
+    view.append(editorRoot);
+    let record = tl.timeline ? tl : null;
+    if (!record) {
+      try { record = await API.getTimeline(pid, tid || tl.timeline_id || tl.id); } catch (e) { record = null; }
+    }
+    if (record && clips.length) {
+      state._editor = VisionEditor.mount(editorRoot, { pid, tid: record.id, record, toast,
+        onSaved: (rec) => {
+          state._lastTimeline = rec;
+          const tj = rec.timeline || {};
+          const sum = document.getElementById("tl-summary"), cnt = document.getElementById("tl-clip-count");
+          if (sum) sum.textContent = `Duration: ${fmtDur(tj.duration || rec.duration)} · ${rec.fps || 30} fps · ${platformLabel(tj.platform)}`;
+          if (cnt) { cnt.innerHTML = ""; cnt.append(badge(`${(tj.clips || []).length} clips`, "blue")); }
+        } });
     }
   }
 
@@ -876,6 +871,12 @@
           h("div", { class: "field" }, h("label", {}, "Subtitles"),
             h("label", { class: "checkbox" },
               h("input", { type: "checkbox", id: subId, checked: hints.burn_subtitles !== false }), "Burn subtitles into the video")),
+          h("div", { class: "field" }, h("label", {}, "Caption style"), (() => {
+            const sel = h("select", { class: "select", id: `rcs-${t.id}` });
+            API.captionStyles().then(list => list.forEach(st => sel.append(
+              h("option", { value: st.id, selected: st.id === (hints.caption_style || "classic") }, st.label)))).catch(() => {});
+            return sel;
+          })()),
           h("div", { class: "field" }, h("label", {}, "Background music (your own file, quieter under speech)"),
             musicSel,
             h("input", { type: "file", accept: "audio/*", class: "help mt-8", onchange: async (ev) => {
@@ -890,7 +891,8 @@
             try {
               await API.renderTimeline(pid, t.id, document.getElementById(selId).value,
                 document.getElementById(subId).checked, document.getElementById(musId).value,
-                readGrade(t.id), document.getElementById(`rq-${t.id}`).checked ? "master" : "standard");
+                readGrade(t.id), document.getElementById(`rq-${t.id}`).checked ? "master" : "standard",
+                (document.getElementById(`rcs-${t.id}`) || {}).value);
               toast("Rendering started — it appears below when done", "success");
               watchJobs(pid);
             } catch (e) { toast(e.message, "error"); }

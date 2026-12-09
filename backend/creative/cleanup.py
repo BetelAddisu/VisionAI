@@ -26,6 +26,9 @@ def norm(word: str) -> str:
 
 
 def _sentences(ctx, clip) -> list[dict]:
+    """Sentences inside a clip. With real word timings a transcript segment is split
+    at sentence ends (. ! ?) and at long gaps, because Whisper often puts a retake
+    and the take that follows into one segment."""
     rows = ctx.repo.query_all(
         """SELECT start_time, end_time, text, words FROM transcript_segments
            WHERE video_id = ? AND start_time < ? AND end_time > ? ORDER BY start_time;""",
@@ -35,10 +38,21 @@ def _sentences(ctx, clip) -> list[dict]:
         r = dict(r)
         words = [w for w in segment_words(r)
                  if clip.source_start <= (w["s"] + w["e"]) / 2 <= clip.source_end]
-        out.append({"start": max(r["start_time"], clip.source_start),
-                    "end": min(r["end_time"], clip.source_end),
-                    "text": r["text"], "words": words,
-                    "estimated": any(w.get("est") for w in words) or not words})
+        estimated = any(w.get("est") for w in words) or not words
+        if estimated:
+            out.append({"start": max(r["start_time"], clip.source_start),
+                        "end": min(r["end_time"], clip.source_end),
+                        "text": r["text"], "words": words, "estimated": True})
+            continue
+        cur: list[dict] = []
+        for k, w in enumerate(words):
+            cur.append(w)
+            gap = words[k + 1]["s"] - w["e"] if k + 1 < len(words) else 0
+            if re.search(r"[.!?]+[\"')]*$", w["w"]) or gap > 0.9 or k + 1 == len(words):
+                out.append({"start": cur[0]["s"], "end": cur[-1]["e"],
+                            "text": " ".join(x["w"] for x in cur), "words": cur,
+                            "estimated": False})
+                cur = []
     return out
 
 

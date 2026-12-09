@@ -81,8 +81,24 @@ const API = (() => {
     keyframeUrl: (pid, sid) => `/api/projects/${pid}/visual/${sid}/keyframe`,
 
     // Render / CapCut / exports
-    renderTimeline: (pid, tid, platform, burn_subtitles, music, grade, quality) =>
-      req(`/projects/${pid}/timelines/${tid}/render`, { method: "POST", body: { platform, burn_subtitles, music: music || null, grade: grade || null, quality: quality || "standard" } }),
+    renderTimeline: (pid, tid, platform, burn_subtitles, music, grade, quality, caption_style) =>
+      req(`/projects/${pid}/timelines/${tid}/render`, { method: "POST", body: { platform, burn_subtitles, music: music || null, grade: grade || null, quality: quality || "standard", caption_style: caption_style || null } }),
+
+    // Editor / clean-up / preview (PRD 08)
+    saveEdit: (pid, tid, main, overlays) =>
+      req(`/projects/${pid}/timelines/${tid}/edit`, { method: "PUT", body: { main, overlays } }),
+    resetTimeline: (pid, tid) => req(`/projects/${pid}/timelines/${tid}/reset`, { method: "POST" }),
+    cleanupFind: (pid, tid, opts) =>
+      req(`/projects/${pid}/timelines/${tid}/cleanup`, { method: "POST", body: opts || {} }),
+    cleanupApply: (pid, tid, opts, cut_ids) =>
+      req(`/projects/${pid}/timelines/${tid}/cleanup/apply`, { method: "POST", body: { ...(opts || {}), cut_ids } }),
+    previewRender: (pid, tid, body) =>
+      req(`/projects/${pid}/timelines/${tid}/preview`, { method: "POST", body: body || {} }),
+    previewFileUrl: (pid, tid) => `/api/projects/${pid}/timelines/${tid}/preview-file?t=${Date.now()}`,
+    mediaUrl: (pid, vid) => `/api/projects/${pid}/videos/${vid}/media`,
+    captionStyles: () => req("/caption-styles"),
+    retryVideo: (pid, vid, force = false) =>
+      req(`/projects/${pid}/videos/${vid}/retry?force=${force}`, { method: "POST" }),
     capcutPack: (pid, tid) => req(`/projects/${pid}/timelines/${tid}/capcut`, { method: "POST" }),
     listExports: (pid) => req(`/projects/${pid}/exports`),
     downloadUrl: (pid, path) => `/api/projects/${pid}/exports/download?path=${encodeURIComponent(path)}`,
